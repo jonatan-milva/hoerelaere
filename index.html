@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hørelære med drone</title>
-<meta name="claude:search" content="Et hørelære-værktøj der spiller en vedvarende drone og over den eller over akkorder i loop (blues, pop, mol) enten skalaen op og ned eller korte tilfældige licks, med en pause efter hver frase til at synge eller spille efter. Man vælger dur, mol, dur-pentatonik, mol-pentatonik eller mol-blues, grundtone eller tilfældig toneart, tempo og pausens længde, og det hele kører i loop. Med mikrofonen slået til viser siden hvilken tone og hvilket trin man synger, og en tonehøjdegraf lægger stemmen oven på det spillede; der er også en tilstand med kun drone til frit sang. Ligner en tanpura-øvebox eller en drone-app til ear training og vokale call-and-response øvelser.">
+<meta name="claude:search" content="Et hørelære-værktøj der spiller en vedvarende drone og over den eller over akkorder i loop (blues, pop, mol) skalaen op og ned, trin der løser sig hjem til grundtonen, ét trin ad gangen med dets karakter, sangmønstre i tertser og grupper, eller korte tilfældige licks, med en pause efter hver frase til at synge eller spille efter. Man vælger dur, mol, dur-pentatonik, mol-pentatonik eller mol-blues, grundtone eller tilfældig toneart, tempo og pausens længde, og det hele kører i loop. Med mikrofonen slået til viser siden hvilken tone og hvilket trin man synger, og en tonehøjdegraf lægger stemmen oven på det spillede; der er også en tilstand med kun drone til frit sang. Ligner en tanpura-øvebox eller en drone-app til ear training og vokale call-and-response øvelser.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#9e1047">
@@ -148,7 +148,7 @@ const SCALES={
  minp:{n:'Mol-pentatonik',iv:[0,3,5,7,10],d:['1','b3','4','5','b7']},
  blues:{n:'Mol-blues',iv:[0,3,5,6,7,10],d:['1','b3','4','b5','5','b7']}
 };
-const MODES={scale:'Skala op og ned',lick:'Vokal-lick',mix:'Skiftevis',drone:'Kun underlægning'};
+const MODES={scale:'Skala op og ned',grav:'Tyngdekraft',focus:'Trin-fokus',pattern:'Sangmønstre',lick:'Vokal-lick',mix:'Bland det hele',drone:'Kun underlægning'};
 const DEF={scale:'minor',root:9,keyChg:'0',mode:'mix',lickLen:4,reps:1,bpm:80,gap:3,auto:'1',droneType:'chords',prog:'auto',droneVol:55,melVol:75};
 let S={...DEF};
 try{Object.assign(S,JSON.parse(localStorage.getItem('hl-drone')||'{}'))}catch(e){}
@@ -238,7 +238,7 @@ function rootMidi(r){return 41+((r-5+12)%12)} // F2..E3, toppen af skalaen max E
 function scalePhrase(r){
  const sc=SCALES[S.scale],b=rootMidi(r),up=sc.iv.map(i=>b+i).concat(b+12),dg=sc.d.concat('1');
  const notes=up.concat(up.slice(0,-1).reverse()),degs=dg.concat(dg.slice(0,-1).reverse());
- return{type:'Skala',notes,degs,durs:notes.map((_,i)=>i===notes.length-1?2:1)};
+ return{type:'Skala',ask:'Din tur – syng skalaen',notes,degs,durs:notes.map((_,i)=>i===notes.length-1?2:1)};
 }
 function lickPhrase(r,t0){
  const sc=SCALES[S.scale],b=rootMidi(r),pool=[];
@@ -255,15 +255,44 @@ function lickPhrase(r,t0){
    if(!ch||!(durs[k]>=1||k===idx.length-1))return;
    let best=-1;for(let j=Math.max(0,v-2);j<=Math.min(pool.length-1,v+2);j++)if(ch.pcs.includes(pool[j].m%12)&&(best<0||Math.abs(j-v)<Math.abs(best-v)))best=j;
    if(best>=0)idx[k]=best})}
- return{type:'Lick',notes:idx.map(j=>pool[j].m),degs:idx.map(j=>pool[j].d),durs};
+ return{type:'Lick',ask:'Din tur – syng den',notes:idx.map(j=>pool[j].m),degs:idx.map(j=>pool[j].d),durs};
 }
+
+/* ---------- flere lytteøvelser ---------- */
+const COLOR={'1':'hjem – helt i ro','2':'åben, vil videre','b3':'mørk og blød – mol-farven','3':'lys og klar – dur-farven','4':'spændt, vil ned','b5':'skæv – blues-tonen','5':'stærk og stabil','b6':'tung og melankolsk','6':'varm og åben','b7':'bluesy og uforløst','7':'skarp, vil op til 1'};
+let focusI=0,patI=0,lastGrav=-1;
+function octave(r){const sc=SCALES[S.scale],b=rootMidi(r);return{n:sc.iv.length,m:sc.iv.map(i=>b+i).concat(b+12),d:sc.d.concat('1')}}
+function gravPhrase(r){
+ const o=octave(r);let di;do{di=1+Math.floor(Math.random()*(o.n-1))}while(di===lastGrav&&o.n>2);lastGrav=di;
+ const path=[];if(di<=o.n-di)for(let i=di;i>=0;i--)path.push(i);else for(let i=di;i<=o.n;i++)path.push(i);
+ return{type:'Tyngdekraft',ask:'Din tur – syng trinnet hjem',info:`${o.d[di]} vil hjem til 1`,notes:path.map(i=>o.m[i]),degs:path.map(i=>o.d[i]),durs:path.map((_,k)=>k===0?2:k===path.length-1?3:1)};
+}
+function focusPhrase(r){
+ const o=octave(r),di=focusI%o.n;focusI++;const d=o.d[di];
+ return{type:'Trin-fokus',ask:`Syng og hold ${d}`,info:`trin ${d}: ${COLOR[d]||''}`,notes:[o.m[0],o.m[di],o.m[di]],degs:['1',d,d],durs:[1,3,4]};
+}
+function patternPhrase(r){
+ const o=octave(r),n=o.n,ix=[];let name;
+ const ch=['1','3','b3','5'].map(d=>o.d.indexOf(d)).filter(i=>i>0);const third=ch.find(i=>['3','b3'].includes(o.d[i])),fifth=o.d.indexOf('5');
+ const pats=['up3','dn3','up-grp','dn-grp','arp'];const k=pats[patI%pats.length];patI++;
+ if(k==='up3'){name='tertser op';for(let i=0;i+2<=n;i++)ix.push(i,i+2)}
+ if(k==='dn3'){name='tertser ned';for(let i=n;i-2>=0;i--)ix.push(i,i-2)}
+ if(k==='up-grp'){name='grupper af tre op';for(let i=0;i+2<=n;i++)ix.push(i,i+1,i+2)}
+ if(k==='dn-grp'){name='grupper af tre ned';for(let i=n;i-2>=0;i--)ix.push(i,i-1,i-2)}
+ if(k==='arp'){name='akkordbrud 1-3-5-8';const a=[0,third??1,fifth>0?fifth:2,n];ix.push(...a,a[2],a[1],0)}
+ const fin=k.startsWith('up')?n:0;if(ix[ix.length-1]!==fin)ix.push(fin);
+ const q=k==='arp'?1:.5;
+ return{type:'Mønster',ask:'Din tur – syng mønstret',info:name,notes:ix.map(i=>o.m[i]),degs:ix.map(i=>o.d[i]),durs:ix.map((_,j)=>j===ix.length-1?2:q)};
+}
+const MIX=['scale','grav','lick','pattern','focus','grav','lick'];
+function makePhrase(kind,r,t0){return kind==='scale'?scalePhrase(r):kind==='grav'?gravPhrase(r):kind==='focus'?focusPhrase(r):kind==='pattern'?patternPhrase(r):lickPhrase(r,t0)}
 
 /* ---------- loop ---------- */
 const later=(fn,ms)=>timers.push(setTimeout(fn,ms));
 const wait=ms=>new Promise(res=>later(res,ms));
 function playPhrase(p,label,t0){
  const beat=60/S.bpm;t0=t0||startTime();let t=t0;
- $('phase').textContent='Lyt';$('meta').textContent=label;degRow(p.degs,-1);sungLog=null;$('sung').textContent='';
+ $('phase').textContent='Lyt';$('meta').textContent=label+(p.info?' · '+p.info:'');degRow(p.degs,-1);sungLog=null;$('sung').textContent='';
  const tb=p.durs.reduce((a,b)=>a+b,0),total=chordsOn()?Math.ceil(tb/4)*4*beat:tb*beat;
  p.notes.forEach((m,k)=>{tone(m,t,p.durs[k]*beat);
   later(()=>{degRow(p.degs,k);drawRing(((m-rootMidi(curRoot))%12+12)%12)},(t-ctx.currentTime)*1000);t+=p.durs[k]*beat});
@@ -281,8 +310,8 @@ async function loop(id,intro=true){
    $('phase').textContent='Ny toneart';$('meta').textContent=NAMES[r]+' '+SCALES[S.scale].n.toLowerCase();degRow([],-1);await wait(2500);if(id!==runId)return}
   if(S.mode==='drone'){lastActive=null;drawRing(null);$('phase').textContent='Syng frit';$('meta').textContent=`${S.droneType==='chords'?'Akkorder':'Drone'} i ${NAMES[curRoot]} · ${SCALES[S.scale].n.toLowerCase()}`;degRow(SCALES[S.scale].d,-1);$('again').disabled=true;sungLog=null;
    const sec=Math.max(15,(+S.keyChg?20:15));animBar(sec,true);await wait(sec*1000);continue}
-  const kind=S.mode==='mix'?(round%2?'scale':'lick'):S.mode;
-  const t0=startTime(),p=kind==='scale'?scalePhrase(curRoot):lickPhrase(curRoot,t0);lastPhrase=p;$('again').disabled=false;
+  const kind=S.mode==='mix'?MIX[(round-1)%MIX.length]:S.mode;
+  const t0=startTime(),p=makePhrase(kind,curRoot,t0);lastPhrase=p;$('again').disabled=false;
   const label=`${p.type} · ${NAMES[curRoot]} ${SCALES[S.scale].n.toLowerCase()} · runde ${round}`;
   for(let r=0;r<S.reps&&id===runId;r++)await playPhrase(p,label+(S.reps>1?` · ${r+1}/${S.reps}`:''),r?0:t0);
   if(id!==runId)return;
@@ -293,7 +322,7 @@ async function yourTurn(p,id){
  const bd=4*60/S.bpm,tb=p.durs.reduce((a,b)=>a+b,0);let sec=(S.auto==='1'?tb*60/S.bpm:0)+S.gap;
  if(chordsOn()){sec=(S.auto==='1'?Math.ceil(tb/4)*bd:0)+S.gap;sec=Math.max(1,Math.ceil(sec/bd-.01))*bd;sec=Math.max(.2,startTime()+sec-ctx.currentTime-.06)}
  drawRing(null);degRow(p.degs,-1);sungLog=[];showSung(p);
- $('phase').textContent=p.type==='Lick'?'Din tur – syng den':'Din tur – syng skalaen';
+ $('phase').textContent=p.ask||'Din tur';
  if(sec<.2)return;animBar(sec,true);await wait(sec*1000);if(id===runId)sungLog=null;
 }
 function stopAll(){runId++;timers.forEach(clearTimeout);timers=[];if(mel){mel.disconnect();mel=ctx.createGain();mel.gain.value=S.melVol/100*.5;mel.connect(master)}}
