@@ -77,7 +77,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
      <button class="ghost" id="again" disabled>Gentag frasen</button>
      <button class="mic" id="mic" aria-pressed="false">Mikrofon</button>
     </div>
-    <p class="note">Brug høretelefoner, når mikrofonen er tændt. Ellers hører den dronen i stedet for dig. På iPhone skal lydløs-knappen være slået fra.</p>
+    <p class="note">Brug høretelefoner, når mikrofonen er tændt. Ellers hører den underlægningen i stedet for dig. Lyden spiller også, når iPhonen står på lydløs.</p>
    </div>
   </div>
   <div class="trace"><canvas id="trace"></canvas></div>
@@ -199,7 +199,22 @@ function refresh(){drawRing(null);if(!running){$('degs').innerHTML='';$('meta').
 /* ---------- audio ---------- */
 let played=[],ctx,master,mel,drone=null,running=false,runId=0,round=0,lastPhrase=null,timers=[];
 const hz=m=>440*2**((m-69)/12);
+/* iPhone: spil også når lydløs er slået til */
+let silentEl=null;
+function setSession(t){try{if(navigator.audioSession)navigator.audioSession.type=t}catch(e){}}
+function unmuteIOS(){
+ setSession(micOn?'play-and-record':'playback');
+ if(silentEl){silentEl.play().catch(()=>{});return}
+ try{const n=4000,b=new ArrayBuffer(44+n),v=new DataView(b),w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+  w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);
+  for(let i=0;i<n;i++)v.setUint8(44+i,128);
+  silentEl=document.createElement('audio');silentEl.setAttribute('playsinline','');silentEl.loop=true;silentEl.src=URL.createObjectURL(new Blob([b],{type:'audio/wav'}));
+  silentEl.play().catch(()=>{});
+ }catch(e){}
+}
 function initAudio(){
+ unmuteIOS();
  if(ctx)return;ctx=new (window.AudioContext||window.webkitAudioContext)();
  master=ctx.createDynamicsCompressor();master.connect(ctx.destination);
  mel=ctx.createGain();mel.gain.value=S.melVol/100*.5;mel.connect(master);
@@ -329,7 +344,7 @@ function stopAll(){runId++;timers.forEach(clearTimeout);timers=[];if(mel){mel.di
 $('play').onclick=async()=>{
  try{initAudio();await ctx.resume()}catch(e){$('meta').textContent='Lyd kunne ikke startes i denne browser.';return}
  if(running){running=false;stopAll();if(drone){drone.g.gain.setTargetAtTime(0,ctx.currentTime,.3);const d=drone;setTimeout(()=>d.o.forEach(o=>{try{o.stop()}catch(e){}}),2000);drone=null}
-  stopTransport();releaseAwake();$('play').textContent='Start';$('phase').textContent='Pause';$('again').disabled=true;animBar(0,false);refresh();return}
+  stopTransport();releaseAwake();if(silentEl&&!micOn)silentEl.pause();$('play').textContent='Start';$('phase').textContent='Pause';$('again').disabled=true;animBar(0,false);refresh();return}
  running=true;round=0;curRoot=S.root;$('play').textContent='Stop';keepAwake();loop(++runId);
 };
 $('again').onclick=async()=>{
@@ -373,11 +388,12 @@ function micTick(){
 }
 $('mic').onclick=async()=>{
  const b=$('mic');
- if(micOn){micOn=false;mic&&mic.getTracks().forEach(t=>t.stop());mic=null;b.setAttribute('aria-pressed','false');sungPc=null;drawRing();
+ if(micOn){micOn=false;mic&&mic.getTracks().forEach(t=>t.stop());mic=null;setSession('playback');if(silentEl&&!running)silentEl.pause();b.setAttribute('aria-pressed','false');sungPc=null;drawRing();
   $('tuner').innerHTML='<span class="out">Mikrofonen er slukket.</span>';return}
  const framed=window.top!==window.self;
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.isSecureContext){$('tuner').innerHTML='<span class="out">Mikrofonen kræver, at siden åbnes via en https-adresse – ikke som lokal fil.</span>';return}
  try{initAudio();await ctx.resume();
+  setSession('play-and-record');
   mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   const src=ctx.createMediaStreamSource(mic);an=ctx.createAnalyser();an.fftSize=2048;buf=new Float32Array(an.fftSize);src.connect(an);
   micOn=true;keepAwake();b.setAttribute('aria-pressed','true');$('tuner').innerHTML='<span class="out">Syng en tone…</span>';micTick();
