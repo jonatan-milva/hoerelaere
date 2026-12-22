@@ -134,6 +134,15 @@ input[type=range]{accent-color:var(--field);height:32px}
    <div class="row"><label for="droneVol">Underlægning-styrke <output id="droneVolO"></output></label><input type="range" id="droneVol" min="0" max="100" step="5"></div>
    <div class="row"><label for="melVol">Melodi-styrke <output id="melVolO"></output></label><input type="range" id="melVol" min="0" max="100" step="5"></div>
   </section>
+
+  <section class="grp">
+   <h2>Din stemme</h2>
+   <div class="row"><label for="monVol">Stemme i høretelefonerne <output id="monVolO"></output></label><input type="range" id="monVol" min="0" max="100" step="5"></div>
+   <div class="row"><label for="fx">Effekt på stemmen</label>
+    <select id="fx"><option value="room">Lille rum</option><option value="hall">Stor hal</option><option value="echo">Ekko</option><option value="none">Ingen – tør stemme</option></select></div>
+   <div class="row"><label for="micDev">Mikrofon-indgang</label><select id="micDev"><option value="">Standard</option></select></div>
+   <p class="foot" style="margin:0 0 12px">Kun med høretelefoner, ellers hyler det. Med AirPods og andre Bluetooth-høretelefoner skifter iPhonen til opkaldskvalitet, når deres mikrofon bruges. Vælg iPhonens egen mikrofon ovenfor, eller brug høretelefoner med ledning for den bedste lyd og mindst forsinkelse.</p>
+  </section>
  </div>
  <p class="wrap foot">Tonelejet er lagt til mandsstemme (ca. F2–E4). Indstillingerne huskes i denne browser.</p>
 </main>
@@ -149,7 +158,7 @@ const SCALES={
  blues:{n:'Mol-blues',iv:[0,3,5,6,7,10],d:['1','b3','4','b5','5','b7']}
 };
 const MODES={scale:'Skala op og ned',grav:'Tyngdekraft',focus:'Trin-fokus',pattern:'Sangmønstre',lick:'Vokal-lick',mix:'Bland det hele',drone:'Kun underlægning'};
-const DEF={scale:'minor',root:9,keyChg:'0',mode:'mix',lickLen:4,reps:1,bpm:80,gap:3,auto:'1',droneType:'chords',prog:'auto',droneVol:55,melVol:75};
+const DEF={scale:'minor',root:9,keyChg:'0',mode:'mix',lickLen:4,reps:1,bpm:80,gap:3,auto:'1',droneType:'chords',prog:'auto',droneVol:55,melVol:75,monVol:0,fx:'room',micDev:''};
 let S={...DEF};
 try{Object.assign(S,JSON.parse(localStorage.getItem('hl-drone')||'{}'))}catch(e){}
 if(!S.v){S.droneType='chords';S.prog='auto';S.v=2}
@@ -161,14 +170,17 @@ const seg=(el,obj,key)=>{el.innerHTML=Object.entries(obj).map(([k,v])=>`<button 
  el.onclick=e=>{const b=e.target.closest('button');if(!b)return;S[key]=b.dataset.k;save();for(const x of el.children)x.setAttribute('aria-pressed',x===b);refresh()}};
 seg($('scaleSeg'),SCALES,'scale');seg($('modeSeg'),MODES,'mode');
 $('root').innerHTML=NAMES.map((n,i)=>`<option value="${i}">${n}</option>`).join('');
-const fmt={lickLen:v=>v+' toner',reps:v=>v==1?'1 gang':v+' gange',bpm:v=>v+' bpm',gap:v=>v+' s',droneVol:v=>v+' %',melVol:v=>v+' %'};
-for(const k of ['root','keyChg','lickLen','reps','bpm','gap','auto','droneType','prog','droneVol','melVol']){
+const fmt={lickLen:v=>v+' toner',reps:v=>v==1?'1 gang':v+' gange',bpm:v=>v+' bpm',gap:v=>v+' s',droneVol:v=>v+' %',melVol:v=>v+' %',monVol:v=>v?v+' %':'fra'};
+for(const k of ['root','keyChg','lickLen','reps','bpm','gap','auto','droneType','prog','droneVol','melVol','monVol','fx','micDev']){
  const el=$(k);el.value=S[k];
  const upd=()=>{S[k]=el.type==='range'||k==='root'?+el.value:el.value;if($(k+'O'))$(k+'O').textContent=fmt[k](S[k]);save();
   if(k==='root'){curRoot=S.root;refresh();if(running)startBed(curRoot)}
   if(running&&(k==='droneType'||k==='prog'))startBed(curRoot);
   if(running&&k==='droneVol'){if(S.droneType==='chords'){if(padBus)padBus.gain.setTargetAtTime(S.droneVol/100*.9,ctx.currentTime,.1)}else setDrone(curRoot)}
-  if(k==='melVol'&&mel)mel.gain.value=S.melVol/100*.5};
+  if(k==='melVol'&&mel)mel.gain.value=S.melVol/100*.5;
+  if(k==='monVol'&&monOut)monOut.gain.setTargetAtTime(S.monVol/100*1.4,ctx.currentTime,.05);
+  if(k==='fx')buildMon();
+  if(k==='micDev'&&micOn)openMic().catch(()=>{})};
  el.addEventListener('input',upd);if($(k+'O'))$(k+'O').textContent=fmt[k](S[k]);
 }
 
@@ -396,16 +408,53 @@ function micTick(){
  }else{trace.push({t:now,m:null});if(sungPc!==null){sungPc=null;drawRing()}stab={n:null,t:0,done:false}}
  requestAnimationFrame(micTick);
 }
+/* ---------- egen stemme i ørerne ---------- */
+let micSrc=null,monOut=null,fxNodes=[];
+function irBuf(sec,dec){const n=Math.floor(ctx.sampleRate*sec),b=ctx.createBuffer(2,n,ctx.sampleRate);
+ for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,dec)}return b}
+function buildMon(){
+ fxNodes.forEach(x=>{try{x.disconnect()}catch(e){}});fxNodes=[];
+ if(!micSrc)return;
+ if(!monOut){monOut=ctx.createGain();monOut.connect(ctx.destination)}
+ monOut.gain.value=S.monVol/100*1.4;
+ const dry=ctx.createGain();dry.gain.value=.8;micSrc.connect(dry);dry.connect(monOut);fxNodes.push(dry);
+ if(S.fx==='none')return;
+ const wet=ctx.createGain();wet.connect(monOut);fxNodes.push(wet);
+ if(S.fx==='echo'){const dl=ctx.createDelay(1),fb=ctx.createGain(),lp=ctx.createBiquadFilter();
+  dl.delayTime.value=.32;fb.gain.value=.35;lp.type='lowpass';lp.frequency.value=2800;wet.gain.value=.45;
+  micSrc.connect(dl);dl.connect(lp);lp.connect(fb);fb.connect(dl);lp.connect(wet);fxNodes.push(dl,fb,lp)}
+ else{const cv=ctx.createConvolver();cv.buffer=S.fx==='hall'?irBuf(3.2,2.4):irBuf(1.1,3.2);wet.gain.value=S.fx==='hall'?.55:.4;
+  micSrc.connect(cv);cv.connect(wet);fxNodes.push(cv)}
+}
+async function openMic(){
+ const base={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+ closeMic();
+ try{mic=await navigator.mediaDevices.getUserMedia({audio:S.micDev?{...base,deviceId:{exact:S.micDev}}:base})}
+ catch(e){if(!S.micDev)throw e;mic=await navigator.mediaDevices.getUserMedia({audio:base})}
+ micSrc=ctx.createMediaStreamSource(mic);an=ctx.createAnalyser();an.fftSize=2048;buf=new Float32Array(an.fftSize);micSrc.connect(an);
+ buildMon();listDevices();
+}
+function closeMic(){
+ fxNodes.forEach(x=>{try{x.disconnect()}catch(e){}});fxNodes=[];
+ if(micSrc){try{micSrc.disconnect()}catch(e){}micSrc=null}
+ mic&&mic.getTracks().forEach(t=>t.stop());mic=null;
+}
+async function listDevices(){
+ try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');
+  const sel=$('micDev');sel.innerHTML='<option value="">Standard</option>';
+  ds.forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||('Mikrofon '+(i+1));sel.appendChild(o)});
+  sel.value=ds.some(d=>d.deviceId===S.micDev)?S.micDev:'';
+ }catch(e){}
+}
 $('mic').onclick=async()=>{
  const b=$('mic');
- if(micOn){micOn=false;mic&&mic.getTracks().forEach(t=>t.stop());mic=null;setSession('playback');if(silentEl&&!running)silentEl.pause();b.setAttribute('aria-pressed','false');sungPc=null;drawRing();
+ if(micOn){micOn=false;closeMic();setSession('playback');if(silentEl&&!running)silentEl.pause();b.setAttribute('aria-pressed','false');sungPc=null;drawRing();
   $('tuner').innerHTML='<span class="out">Mikrofonen er slukket.</span>';return}
  const framed=window.top!==window.self;
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.isSecureContext){$('tuner').innerHTML='<span class="out">Mikrofonen kræver, at siden åbnes via en https-adresse – ikke som lokal fil.</span>';return}
  try{initAudio();await ctx.resume();
   setSession('play-and-record');
-  mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-  const src=ctx.createMediaStreamSource(mic);an=ctx.createAnalyser();an.fftSize=2048;buf=new Float32Array(an.fftSize);src.connect(an);
+  await openMic();
   micOn=true;keepAwake();b.setAttribute('aria-pressed','true');$('tuner').innerHTML='<span class="out">Syng en tone…</span>';micTick();
  }catch(e){$('tuner').innerHTML=framed?'<span class="out">Mikrofonen er spærret inde i claude.ai. Brug GitHub Pages-versionen af siden.</span>':'<span class="out">Mikrofonen blev afvist. Tillad mikrofon for siden i Safari (aA → Webstedsindstillinger) og prøv igen.</span>'}
 };
