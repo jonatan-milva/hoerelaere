@@ -49,8 +49,19 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 .play{background:#fff;color:var(--field);font-size:18px;min-width:150px}
 .ghost{background:transparent;color:inherit;border:2px solid rgba(255,255,255,.5)}
 .note{font-size:13px;opacity:.75;margin:0}
-.tuner{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;background:rgba(0,0,0,.18);border-radius:14px;padding:10px 14px;min-height:56px}
-.tuner b{font-size:30px;line-height:1}.tuner span{font-size:16px;opacity:.9}.tuner .out{opacity:.6}
+.tuner{display:grid;grid-template-columns:92px minmax(0,1fr);gap:14px;align-items:center;height:92px;overflow:hidden;background:rgba(0,0,0,.18);border-radius:14px;padding:10px 16px}
+.tuner b{font-size:34px;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tl{font-size:15px;height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.9;margin-bottom:8px}
+.tl i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px;background:#ffc2d6}
+.meter{position:relative;height:16px;border-radius:8px;background:rgba(255,255,255,.12)}
+.meter .zone{position:absolute;left:35%;width:30%;top:0;bottom:0;border-radius:8px;background:rgba(143,240,228,.2)}
+.meter .mid{position:absolute;left:50%;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:rgba(255,255,255,.55)}
+#needle{position:absolute;left:50%;top:-5px;width:8px;height:26px;margin-left:-4px;border-radius:4px;background:#fff;transition:left .08s linear,opacity .2s,background .15s;opacity:.25}
+.ticks{display:flex;justify-content:space-between;font-size:12px;opacity:.6;margin-top:6px}
+.tuner.msg{grid-template-columns:minmax(0,1fr)}.tuner.msg b,.tuner.msg .meter,.tuner.msg .ticks{display:none}
+.tuner.msg .tl{white-space:normal;height:auto;font-size:14px;line-height:1.3;margin:0;opacity:.75}
+.degs{min-height:86px;align-content:flex-start}
+.sung{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sung{font-size:15px;min-height:24px;opacity:.95}.sung em{font-style:normal;font-weight:800;color:#8ff0e4}
 .mic{background:transparent;color:inherit;border:2px solid #8ff0e4}.mic[aria-pressed=true]{background:#8ff0e4;color:#04211e}
 .trace{margin-top:22px;background:rgba(0,0,0,.2);border-radius:16px;height:clamp(200px,30vw,280px);position:relative}
@@ -74,7 +85,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
     <div class="meta" id="meta">Tryk Start for at sætte dronen i gang.</div>
     <div class="degs" id="degs"></div>
     <div class="bar"><i id="bar"></i></div>
-    <div class="tuner" id="tuner"><span class="out">Slå mikrofonen til for at se, hvilke toner du synger.</span></div>
+    <div class="tuner msg" id="tuner"><b id="tNote">–</b><div><div class="tl" id="tLabel">Slå mikrofonen til for at se, hvilke toner du synger.</div><div class="meter"><i class="zone"></i><i class="mid"></i><i id="needle"></i></div><div class="ticks"><span>−50 c</span><span>lige på</span><span>+50 c</span></div></div></div>
     <div class="sung" id="sung"></div>
     <div class="go">
      <button class="play" id="play">Start</button>
@@ -395,6 +406,14 @@ function onNote(m){
  if(!stab.done&&now-stab.t>140){stab.done=true;if(sungLog){sungLog.push(DEG12[rel]);showSung()}}
 }
 let hist=[],lastGood=0,lastM=null,lastUi=0;
+function tunerMsg(t){$('tuner').classList.add('msg');$('tLabel').textContent=t;$('needle').style.opacity=.25}
+function tunerShow(n,c,rel,inS){
+ const tu=$('tuner');tu.classList.remove('msg');
+ $('tNote').textContent=NAMES[(n%12+12)%12]+(Math.floor(n/12)-1);
+ const pc=(n%12+12)%12,ch=curChord?(curChord.pcs.includes(pc)?`<i></i>akkordtone · ${curChord.name}`:`spænding over ${curChord.name}`):'';
+ $('tLabel').innerHTML=`trin <strong>${DEG12[rel]}</strong>${inS?'':' · uden for skalaen'}${ch?' · '+ch:''}`;
+ const nd=$('needle');nd.style.left=(50+Math.max(-50,Math.min(50,c)))+'%';nd.style.opacity=1;nd.style.background=Math.abs(c)<=15?'#8ff0e4':'#ffc2d6';
+}
 function micTick(){
  if(!micOn)return;
  an.getFloatTimeDomainData(buf);
@@ -409,9 +428,9 @@ function micTick(){
  if(m!==null){
   const n=Math.round(m),c=Math.round((m-n)*100),rel=((n-rootMidi(curRoot))%12+12)%12;
   const inS=SCALES[S.scale].iv.includes(rel);
-  if(now-lastUi>90){lastUi=now;$('tuner').innerHTML=`<b>${NAMES[(n%12+12)%12]}${Math.floor(n/12)-1}</b><span>trin ${DEG12[rel]}${inS?'':' (uden for skalaen)'}</span><span>${c>0?'+':''}${c} cent</span>${curChord?`<span>${curChord.pcs.includes((n%12+12)%12)?'akkordtone':'spænding'} over ${curChord.name}</span>`:''}`}
+  if(now-lastUi>60){lastUi=now;tunerShow(n,c,rel,inS)}
   trace.push({t:now,m});onNote(m);segment(m,now);
- }else{segment(null,now);trace.push({t:now,m:null});if(sungPc!==null){sungPc=null;drawRing()}stab={n:null,t:0,done:false}}
+ }else{segment(null,now);trace.push({t:now,m:null});if(now-lastGood>300)$('needle').style.opacity=.25;if(sungPc!==null){sungPc=null;drawRing()}stab={n:null,t:0,done:false}}
  requestAnimationFrame(micTick);
 }
 /* ---------- sang-log til analyse ---------- */
@@ -500,14 +519,14 @@ async function listDevices(){
 $('mic').onclick=async()=>{
  const b=$('mic');
  if(micOn){micOn=false;closeMic();setSession('playback');if(silentEl&&!running)silentEl.pause();b.setAttribute('aria-pressed','false');sungPc=null;drawRing();
-  $('tuner').innerHTML='<span class="out">Mikrofonen er slukket.</span>';return}
+  tunerMsg('Mikrofonen er slukket.');return}
  const framed=window.top!==window.self;
- if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.isSecureContext){$('tuner').innerHTML='<span class="out">Mikrofonen kræver, at siden åbnes via en https-adresse – ikke som lokal fil.</span>';return}
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.isSecureContext){tunerMsg('Mikrofonen kræver, at siden åbnes via en https-adresse – ikke som lokal fil.');return}
  try{initAudio();await ctx.resume();
   setSession('play-and-record');
   await openMic();
-  micOn=true;keepAwake();b.setAttribute('aria-pressed','true');$('tuner').innerHTML='<span class="out">Syng en tone…</span>';micTick();
- }catch(e){$('tuner').innerHTML=framed?'<span class="out">Mikrofonen er spærret inde i claude.ai. Brug GitHub Pages-versionen af siden.</span>':'<span class="out">Mikrofonen blev afvist. Tillad mikrofon for siden i Safari (aA → Webstedsindstillinger) og prøv igen.</span>'}
+  micOn=true;keepAwake();b.setAttribute('aria-pressed','true');tunerMsg('Syng en tone…');micTick();
+ }catch(e){tunerMsg(framed?'Mikrofonen er spærret inde i claude.ai. Brug GitHub Pages-versionen af siden.':'Mikrofonen blev afvist. Tillad mikrofon for siden i Safari (aA → Webstedsindstillinger) og prøv igen.')}
 };
 /* ---------- tonehøjdegraf ---------- */
 const cv=$('trace'),SPAN=8000;
@@ -517,9 +536,9 @@ function drawTrace(){
  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
  const b=rootMidi(curRoot),lo=b-7,hi=b+14,L=W<520?30:40,y=m=>H-8-(m-lo)/(hi-lo)*(H-16),now=performance.now();
  const sc=SCALES[S.scale];g.font='12px Figtree,sans-serif';g.textBaseline='middle';
- for(let m=Math.ceil(lo);m<=hi;m++){const rel=((m-b)%12+12)%12,di=sc.iv.indexOf(rel);if(di<0)continue;
+ let ly=1e9;for(let m=Math.ceil(lo);m<=hi;m++){const rel=((m-b)%12+12)%12,di=sc.iv.indexOf(rel);if(di<0)continue;
   g.fillStyle=rel===0?'rgba(255,255,255,.4)':'rgba(255,255,255,.14)';g.fillRect(L,y(m)-(rel===0?1:.5),W-L-6,rel===0?2:1);
-  g.fillStyle='rgba(255,255,255,.8)';g.fillText(sc.d[di],6,y(m))}
+  if(rel===0||Math.abs(ly-y(m))>=14){g.fillStyle='rgba(255,255,255,.8)';g.fillText(sc.d[di],6,y(m));ly=y(m)}}
  const x=t=>L+(1-(now-t)/SPAN)*(W-L-6);
  if(ctx){const off=now-ctx.currentTime*1000;g.fillStyle='rgba(255,255,255,.85)';
   played=played.filter(p=>p.b*1000+off>now-SPAN);
@@ -600,7 +619,7 @@ document.addEventListener('visibilitychange',()=>{
  if(document.visibilityState!=='visible')return;
  if(ctx&&ctx.state!=='running')ctx.resume().catch(()=>{});
  if(running||micOn)keepAwake();
- if(micOn&&mic&&mic.getTracks().some(t=>t.readyState==='ended')){micOn=false;$('mic').setAttribute('aria-pressed','false');$('tuner').innerHTML='<span class="out">Mikrofonen stoppede, da skærmen slukkede. Tryk Mikrofon igen.</span>'}
+ if(micOn&&mic&&mic.getTracks().some(t=>t.readyState==='ended')){micOn=false;$('mic').setAttribute('aria-pressed','false');tunerMsg('Mikrofonen stoppede, da skærmen slukkede. Tryk Mikrofon igen.')}
 });
 refresh();
 }
