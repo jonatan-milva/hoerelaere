@@ -356,12 +356,14 @@ $('again').onclick=async()=>{
 let mic=null,an=null,buf=null,sungLog=null,trace=[],stab={n:null,t:0,done:false},micOn=false;
 const DEG12=['1','b2','2','b3','3','4','b5','5','b6','6','b7','7'];
 function yin(b,sr){
- let r=0;for(let i=0;i<b.length;i++)r+=b[i]*b[i];if(Math.sqrt(r/b.length)<.012)return -1;
+ let r=0;for(let i=0;i<b.length;i++)r+=b[i]*b[i];if(Math.sqrt(r/b.length)<.004)return -1;
  const W=1024,lo=Math.floor(sr/700),hi=Math.min(Math.floor(sr/60),b.length-W-1),d=new Float32Array(hi+1);
  let run=0;d[0]=1;
  for(let t=1;t<=hi;t++){let s=0;for(let i=0;i<W;i++){const x=b[i]-b[i+t];s+=x*x}run+=s;d[t]=s*t/(run||1)}
- for(let t=lo;t<hi;t++)if(d[t]<.15){while(t+1<hi&&d[t+1]<d[t])t++;const a=d[t-1],c=d[t+1],den=a+c-2*d[t];return sr/(t+(den?(a-c)/(2*den):0))}
- return -1;
+ const par=t=>{const a=d[t-1],c=d[t+1],den=a+c-2*d[t];return sr/(t+(den?(a-c)/(2*den):0))};
+ for(let t=lo;t<hi;t++)if(d[t]<.2){while(t+1<hi&&d[t+1]<d[t])t++;return par(t)}
+ let bt=lo;for(let t=lo;t<hi;t++)if(d[t]<d[bt])bt=t;
+ return d[bt]<.35?par(bt):-1;
 }
 function showSung(p){
  if(!sungLog){$('sung').textContent='';return}
@@ -374,14 +376,22 @@ function onNote(m){
  if(n!==stab.n){stab={n,t:now,done:false};return}
  if(!stab.done&&now-stab.t>140){stab.done=true;if(sungLog){sungLog.push(DEG12[rel]);showSung()}}
 }
+let hist=[],lastGood=0,lastM=null,lastUi=0;
 function micTick(){
  if(!micOn)return;
  an.getFloatTimeDomainData(buf);
  const f=yin(buf,ctx.sampleRate),now=performance.now();
- if(f>0){
-  const m=69+12*Math.log2(f/440),n=Math.round(m),c=Math.round((m-n)*100),rel=((n-rootMidi(curRoot))%12+12)%12;
+ let m=null;
+ if(f>0){let raw=69+12*Math.log2(f/440);
+  // ret oktavspring mod de seneste toner
+  if(lastM!==null&&now-lastGood<250){if(Math.abs(raw-12-lastM)<1)raw-=12;else if(Math.abs(raw+12-lastM)<1)raw+=12}
+  hist.push(raw);if(hist.length>5)hist.shift();m=hist.slice().sort((a,c)=>a-c)[hist.length>>1];lastGood=now;lastM=m}
+ else if(lastM!==null&&now-lastGood<220)m=lastM; // bro over korte huller
+ else hist=[];
+ if(m!==null){
+  const n=Math.round(m),c=Math.round((m-n)*100),rel=((n-rootMidi(curRoot))%12+12)%12;
   const inS=SCALES[S.scale].iv.includes(rel);
-  $('tuner').innerHTML=`<b>${NAMES[(n%12+12)%12]}${Math.floor(n/12)-1}</b><span>trin ${DEG12[rel]}${inS?'':' (uden for skalaen)'}</span><span>${c>0?'+':''}${c} cent</span>${curChord?`<span>${curChord.pcs.includes((n%12+12)%12)?'akkordtone':'spænding'} over ${curChord.name}</span>`:''}`;
+  if(now-lastUi>90){lastUi=now;$('tuner').innerHTML=`<b>${NAMES[(n%12+12)%12]}${Math.floor(n/12)-1}</b><span>trin ${DEG12[rel]}${inS?'':' (uden for skalaen)'}</span><span>${c>0?'+':''}${c} cent</span>${curChord?`<span>${curChord.pcs.includes((n%12+12)%12)?'akkordtone':'spænding'} over ${curChord.name}</span>`:''}`}
   trace.push({t:now,m});onNote(m);
  }else{trace.push({t:now,m:null});if(sungPc!==null){sungPc=null;drawRing()}stab={n:null,t:0,done:false}}
  requestAnimationFrame(micTick);
