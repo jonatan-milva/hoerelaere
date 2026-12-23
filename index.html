@@ -97,7 +97,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
   </div>
   <div class="trace"><canvas id="trace"></canvas></div>
   <div class="legend"><span><i style="background:#fff"></i>Det der blev spillet</span><span><i style="background:#8ff0e4"></i>Din stemme</span><span>Vandrette linjer: skalaens trin</span><span><i style="background:#ffc2d6"></i>Prikker i ringen: akkordens toner</span></div>
-  <div class="logbar"><button class="ghost" id="copyLog">Kopiér sang-data</button><button class="ghost" id="clearLog">Nulstil</button><span id="logInfo">Ingen sungne toner endnu.</span></div>
+  <div class="logbar"><button class="ghost" id="copyLog">Kopiér oversigt</button><button class="ghost" id="shareDX">Del detaljeret log</button><button class="ghost" id="clearLog">Nulstil</button><span id="logInfo">Ingen sungne toner endnu.</span></div>
   <textarea id="logBox" readonly aria-label="Sang-data"></textarea>
  </div>
 </header>
@@ -272,7 +272,7 @@ function tone(m,t,dur){
  v.frequency.value=5.2;vg.gain.value=4;v.connect(vg);vg.connect(o.detune);vg.connect(o2.detune);
  f.type='lowpass';f.frequency.value=2600;
  const g2=ctx.createGain();g2.gain.value=.25;o2.connect(g2);g2.connect(f);o.connect(f);f.connect(g);g.connect(mel);
- const end=t+dur*.92;played.push({a:t,b:end,m});
+ const end=t+dur*.92;played.push({a:t,b:end,m});DX.ev(DX.pc(t),'spillet',`${nm(m)} trin ${dg(m,rootMidi(curRoot))} ${(end-t).toFixed(2)}s`);
  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.9,t+.03);g.gain.setTargetAtTime(.65,t+.05,.15);g.gain.setTargetAtTime(0,end-.04,.05);
  [o,o2,v].forEach(x=>{x.start(t);x.stop(end+.4)});
 }
@@ -336,7 +336,7 @@ const later=(fn,ms)=>timers.push(setTimeout(fn,ms));
 const wait=ms=>new Promise(res=>later(res,ms));
 function playPhrase(p,label,t0){
  const beat=60/S.bpm;t0=t0||startTime();let t=t0;
- newRound(p,label);$('phase').textContent='Lyt';$('meta').textContent=label+(p.info?' · '+p.info:'');degRow(p.degs,-1);sungLog=null;$('sung').textContent='';
+ newRound(p,label);DX.ev(performance.now(),'lyt',`${p.type}${p.info?' – '+p.info:''}: ${p.degs.join(' ')}`);$('phase').textContent='Lyt';$('meta').textContent=label+(p.info?' · '+p.info:'');degRow(p.degs,-1);sungLog=null;$('sung').textContent='';
  const tb=p.durs.reduce((a,b)=>a+b,0),total=chordsOn()?Math.ceil(tb/4)*4*beat:tb*beat;
  p.notes.forEach((m,k)=>{tone(m,t,p.durs[k]*beat);
   later(()=>{degRow(p.degs,k);drawRing(((m-rootMidi(curRoot))%12+12)%12)},(t-ctx.currentTime)*1000);t+=p.durs[k]*beat});
@@ -350,7 +350,7 @@ async function loop(id,intro=true){
  while(running&&id===runId){
   round++;
   const kc=+S.keyChg;
-  if(kc&&round>1&&(round-1)%kc===0){let r;do{r=Math.floor(Math.random()*12)}while(r===curRoot);curRoot=r;startBed(r);drawRing(null);
+  if(kc&&round>1&&(round-1)%kc===0){let r;do{r=Math.floor(Math.random()*12)}while(r===curRoot);curRoot=r;startBed(r);drawRing(null);DX.ev(performance.now(),'toneart',NAMES[r]+' '+SCALES[S.scale].n);
    $('phase').textContent='Ny toneart';$('meta').textContent=NAMES[r]+' '+SCALES[S.scale].n.toLowerCase();degRow([],-1);await wait(2500);if(id!==runId)return}
   if(S.mode==='drone'){lastActive=null;drawRing(null);$('phase').textContent='Syng frit';$('meta').textContent=`${S.droneType==='chords'?'Akkorder':'Drone'} i ${NAMES[curRoot]} · ${SCALES[S.scale].n.toLowerCase()}`;degRow(SCALES[S.scale].d,-1);$('again').disabled=true;sungLog=null;
    const sec=Math.max(15,(+S.keyChg?20:15));animBar(sec,true);await wait(sec*1000);continue}
@@ -365,16 +365,16 @@ async function loop(id,intro=true){
 async function yourTurn(p,id){
  const bd=4*60/S.bpm,tb=p.durs.reduce((a,b)=>a+b,0);let sec=(S.auto==='1'?tb*60/S.bpm:0)+S.gap;
  if(chordsOn()){sec=(S.auto==='1'?Math.ceil(tb/4)*bd:0)+S.gap;sec=Math.max(1,Math.ceil(sec/bd-.01))*bd;sec=Math.max(.2,startTime()+sec-ctx.currentTime-.06)}
- drawRing(null);degRow(p.degs,-1);sungLog=[];showSung(p);
+ drawRing(null);degRow(p.degs,-1);sungLog=[];showSung(p);DX.turn=p;DX.ev(performance.now(),'din tur',`${sec.toFixed(1)}s, mål: ${p.notes.map(nm).join(' ')}`);
  $('phase').textContent=p.ask||'Din tur';
- if(sec<.2)return;animBar(sec,true);await wait(sec*1000);if(id===runId)sungLog=null;
+ if(sec<.2)return;animBar(sec,true);await wait(sec*1000);if(id===runId){sungLog=null;DX.ev(performance.now(),'din tur slut','')}
 }
 function stopAll(){runId++;timers.forEach(clearTimeout);timers=[];if(mel){mel.disconnect();mel=ctx.createGain();mel.gain.value=S.melVol/100*.5;mel.connect(master)}}
 $('play').onclick=async()=>{
  try{initAudio();await ctx.resume()}catch(e){$('meta').textContent='Lyd kunne ikke startes i denne browser.';return}
  if(running){running=false;stopAll();if(drone){drone.g.gain.setTargetAtTime(0,ctx.currentTime,.3);const d=drone;setTimeout(()=>d.o.forEach(o=>{try{o.stop()}catch(e){}}),2000);drone=null}
-  stopTransport();releaseAwake();if(silentEl&&!micOn)silentEl.pause();$('play').textContent='Start';$('phase').textContent='Pause';$('again').disabled=true;animBar(0,false);refresh();return}
- running=true;round=0;curRoot=S.root;$('play').textContent='Stop';keepAwake();loop(++runId);
+  DX.ev(performance.now(),'stop','');stopTransport();releaseAwake();if(silentEl&&!micOn)silentEl.pause();$('play').textContent='Start';$('phase').textContent='Pause';$('again').disabled=true;animBar(0,false);refresh();return}
+ running=true;round=0;curRoot=S.root;DX.ev(performance.now(),'start',settingsLine());$('play').textContent='Stop';keepAwake();loop(++runId);
 };
 $('again').onclick=async()=>{
  if(!lastPhrase||!running)return;stopAll();const id=runId;
@@ -385,15 +385,16 @@ $('again').onclick=async()=>{
 let mic=null,an=null,buf=null,sungLog=null,trace=[],stab={n:null,t:0,done:false},micOn=false;
 const DEG12=['1','b2','2','b3','3','4','b5','5','b6','6','b7','7'];
 function yin(b,sr){
- let r=0;for(let i=0;i<b.length;i++)r+=b[i]*b[i];if(Math.sqrt(r/b.length)<.004)return -1;
+ let r=0;for(let i=0;i<b.length;i++)r+=b[i]*b[i];yinRms=Math.sqrt(r/b.length);yinConf=1;if(yinRms<.004)return -1;
  const W=1024,lo=Math.floor(sr/700),hi=Math.min(Math.floor(sr/60),b.length-W-1),d=new Float32Array(hi+1);
  let run=0;d[0]=1;
  for(let t=1;t<=hi;t++){let s=0;for(let i=0;i<W;i++){const x=b[i]-b[i+t];s+=x*x}run+=s;d[t]=s*t/(run||1)}
  const par=t=>{const a=d[t-1],c=d[t+1],den=a+c-2*d[t];return sr/(t+(den?(a-c)/(2*den):0))};
- for(let t=lo;t<hi;t++)if(d[t]<.2){while(t+1<hi&&d[t+1]<d[t])t++;return par(t)}
+ for(let t=lo;t<hi;t++)if(d[t]<.2){while(t+1<hi&&d[t+1]<d[t])t++;yinConf=d[t];return par(t)}
  let bt=lo;for(let t=lo;t<hi;t++)if(d[t]<d[bt])bt=t;
- return d[bt]<.35?par(bt):-1;
+ yinConf=d[bt];return d[bt]<.35?par(bt):-1;
 }
+let yinRms=0,yinConf=1;
 function showSung(p){
  if(!sungLog){$('sung').textContent='';return}
  $('sung').innerHTML='Du sang: '+(sungLog.length?sungLog.map(x=>`<em>${x}</em>`).join(' '):'…');
@@ -418,11 +419,11 @@ function micTick(){
  if(!micOn)return;
  an.getFloatTimeDomainData(buf);
  const f=yin(buf,ctx.sampleRate),now=performance.now();
- let m=null;
+ let m=null,rawM=null;
  if(f>0){let raw=69+12*Math.log2(f/440);
   // ret oktavspring mod de seneste toner
   if(lastM!==null&&now-lastGood<250){if(Math.abs(raw-12-lastM)<1)raw-=12;else if(Math.abs(raw+12-lastM)<1)raw+=12}
-  hist.push(raw);if(hist.length>5)hist.shift();m=hist.slice().sort((a,c)=>a-c)[hist.length>>1];lastGood=now;lastM=m}
+  rawM=raw;hist.push(raw);if(hist.length>5)hist.shift();m=hist.slice().sort((a,c)=>a-c)[hist.length>>1];lastGood=now;lastM=m}
  else if(lastM!==null&&now-lastGood<220)m=lastM; // bro over korte huller
  else hist=[];
  if(m!==null){
@@ -431,6 +432,7 @@ function micTick(){
   if(now-lastUi>60){lastUi=now;tunerShow(n,c,rel,inS)}
   trace.push({t:now,m});onNote(m);segment(m,now);
  }else{segment(null,now);trace.push({t:now,m:null});if(now-lastGood>300)$('needle').style.opacity=.25;if(sungPc!==null){sungPc=null;drawRing()}stab={n:null,t:0,done:false}}
+ DX.frame(now,rawM,m);
  requestAnimationFrame(micTick);
 }
 /* ---------- sang-log til analyse ---------- */
@@ -455,7 +457,7 @@ function updLogInfo(){const n=allSung().length;$('logInfo').textContent=n?`${n} 
 function logText(){
  const L=[],d=new Date(),all=allSung();
  L.push(`Hørelære – sang-log ${d.toLocaleDateString('da-DK')} ${d.toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit'})}`);
- L.push(`Indstillinger: ${SCALES[S.scale].n}, grundtone ${NAMES[S.root]}, underlægning ${$('droneType').selectedOptions[0].textContent.toLowerCase()}${S.droneType==='chords'?' – '+$('prog').selectedOptions[0].textContent:''}, tempo ${S.bpm} bpm, øvelse ${MODES[S.mode]}`);
+ L.push(`Indstillinger: ${settingsLine()}`);if(0)L.push(`${SCALES[S.scale].n}, grundtone ${NAMES[S.root]}, underlægning ${$('droneType').selectedOptions[0].textContent.toLowerCase()}${S.droneType==='chords'?' – '+$('prog').selectedOptions[0].textContent:''}, tempo ${S.bpm} bpm, øvelse ${MODES[S.mode]}`);
  L.push('Format pr. sungen tone: tid(s) tone trin afvigelse(cent) varighed(s) ustabilitet(cent sd) [akkord] *=sunget i "din tur"-pausen');
  if(all.length){
   const abs=all.map(x=>Math.abs((x.m-Math.round(x.m))*100)),inS=all.filter(x=>SCALES[S.scale].iv.includes(((Math.round(x.m)-x.key)%12+12)%12)).length;
@@ -476,7 +478,72 @@ $('copyLog').onclick=async()=>{
  try{await navigator.clipboard.writeText(t);$('logInfo').textContent='Kopieret – indsæt den i chatten med Claude.'}
  catch(e){box.focus();box.select();$('logInfo').textContent='Markér teksten herunder og kopiér den.'}
 };
-$('clearLog').onclick=()=>{LOG.rounds=[];LOG.free.sung=[];LOG.t0=performance.now();curRound=null;pseg=null;$('logBox').style.display='none';updLogInfo()};
+$('clearLog').onclick=()=>{DX.reset();LOG.rounds=[];LOG.free.sung=[];LOG.t0=performance.now();curRound=null;pseg=null;$('logBox').style.display='none';updLogInfo()};
+
+/* ---------- detaljeret log til AI-analyse ---------- */
+function settingsLine(){return `${SCALES[S.scale].n}, grundtone ${NAMES[S.root]}, underlægning ${$('droneType').selectedOptions[0].textContent.toLowerCase()}${S.droneType==='chords'?' – '+$('prog').selectedOptions[0].textContent:''}, tempo ${S.bpm} bpm, øvelse ${MODES[S.mode]}, pause ${S.gap}s, stemme i ørerne ${S.monVol}% (${S.fx})`}
+const DX={t0:performance.now(),F:[],E:[],turn:null,
+ rel(t){return Math.round(t-this.t0)/1000},
+ pc(ct){return performance.now()+(ct-ctx.currentTime)*1000},
+ ev(t,k,v){this.E.push([this.rel(t),k,v]);if(this.E.length>20000)this.E.shift()},
+ frame(now,m,sm){this.F.push([this.rel(now),m,yinRms,yinConf,sungLog?1:0,curChord?curChord.name:'',rootMidi(curRoot),sm]);if(this.F.length>90000)this.F.shift()},
+ reset(){this.t0=performance.now();this.F=[];this.E=[]}};
+function dxNotes(){
+ const F=DX.F,N=[];let cur=null;
+ const close=()=>{if(cur&&cur.fr.length>=4)N.push(cur);cur=null};
+ for(const f of F){
+  if(f[7]===null){close();continue}
+  if(cur){const ms=cur.fr.map(x=>x[7]).sort((a,b)=>a-b),med=ms[ms.length>>1];
+   if(Math.abs(f[7]-med)<.5){cur.fr.push(f);continue}close()}
+  cur={fr:[f]};
+ }close();
+ return N.map((n,i)=>{
+  const fr=n.fr,ms=fr.map(x=>x[7]),rw=fr.map(x=>x[1]).filter(x=>x!==null),srt=ms.slice().sort((a,b)=>a-b),med=srt[srt.length>>1],t0=fr[0][0],t1=fr[fr.length-1][0],dur=t1-t0;
+  const mean=ms.reduce((a,b)=>a+b,0)/ms.length,sd=Math.sqrt(ms.reduce((a,b)=>a+(b-mean)**2,0)/ms.length)*100;
+  const k=Math.max(2,Math.round(ms.length*.12)),on=(ms.slice(0,k).reduce((a,b)=>a+b,0)/k-med)*100,off=(ms.slice(-k).reduce((a,b)=>a+b,0)/k-med)*100;
+  let vr='',vd='';
+  if(dur>=.6&&rw.length>=ms.length*.7){const w=Math.max(3,Math.round(rw.length*.25/dur)),dt=rw.map((x,j)=>{let a=0,c=0;for(let q=Math.max(0,j-w);q<=Math.min(rw.length-1,j+w);q++){a+=rw[q];c++}return x-a/c});
+   let zc=0;for(let j=1;j<dt.length;j++)if((dt[j-1]<0)!==(dt[j]<0))zc++;
+   const sdv=Math.sqrt(dt.reduce((a,b)=>a+b*b,0)/dt.length)*100;vr=(zc/2/dur).toFixed(1);vd=Math.round(sdv*2.83)}
+  const key=fr[0][6],n0=Math.round(med),rel=((n0-key)%12+12)%12,inS=SCALES[S.scale].iv.includes(rel);
+  const db=20*Math.log10(fr.reduce((a,b)=>a+b[2],0)/fr.length+1e-9),conf=fr.reduce((a,b)=>a+b[3],0)/fr.length;
+  return{i:i+1,t0,t1,dur,med,cent:Math.round((med-n0)*100),rel,inS,chord:fr[0][5],turn:fr[0][4],on:Math.round(on),off:Math.round(off),sd:Math.round(sd),vr,vd,db:db.toFixed(1),conf:conf.toFixed(2),key};
+ }).map((n,i,a)=>{const pv=a[i-1];n.iv=pv?((n.med-pv.med)).toFixed(2):'';n.gap=pv?(n.t0-pv.t1).toFixed(2):'';
+  const flags=[];if(n.dur<.15)flags.push('kort');if(pv&&Math.abs(n.med-pv.med)>9&&n.dur<.5)flags.push('oktavfejl?');if(Math.abs(n.on)>40)flags.push(n.on<0?'glid op':'glid ned');if(n.vd&&n.vd>60)flags.push('vibrato');
+  n.flag=flags.join('|');return n});
+}
+function dxText(){
+ const L=[],d=new Date(),N=dxNotes();
+ L.push('# HØRELÆRE – DETALJERET SANG-LOG (til AI-analyse)');
+ L.push(`# eksporteret ${d.toLocaleString('da-DK')} · varighed ${DX.F.length?DX.F[DX.F.length-1][0].toFixed(1):0}s · ${DX.F.length} målinger · samplerate ${ctx?ctx.sampleRate:'?'} Hz`);
+ L.push(`# indstillinger: ${settingsLine()}`);
+ L.push('# tonegenkendelse: YIN, vindue 1024 samples, ca. 60 målinger/s, midi-tal: 69 = A4 = 440 Hz, cent = afvigelse fra nærmeste halvtone');
+ L.push('# trin regnes ud fra grundtonen der klang i øjeblikket. Underlægning og melodi spilles i ligestemt stemning.');
+ L.push('');
+ L.push('## HÆNDELSER  (tid_s;type;indhold)  typer: start/stop, akkord (ny takt), lyt (frase begynder), spillet (tone fra appen), din tur (pause til at synge), toneart');
+ DX.E.forEach(e=>L.push(`${e[0].toFixed(2)};${e[1]};${e[2]}`));
+ L.push('');
+ L.push('## TONER  én linje pr. sungen tone, fundet ved at samle målinger inden for ±50 cent');
+ L.push('# vibrato og kontur bruger rå målinger; tonegrænser bruger let udglattede (median af 5).\n# kolonner: nr;start_s;slut_s;varighed_s;tone;midi_median;cent;trin;i_skala;akkord;i_din_tur;onset_cent(start vs median);slut_cent(slut vs median);ustabilitet_sd_cent;vibrato_hz;vibrato_dybde_cent(top-top);niveau_dbfs;yin_usikkerhed(0=sikker);interval_fra_forrige_halvtoner;pause_før_s;flag');
+ N.forEach(n=>L.push([n.i,n.t0.toFixed(2),n.t1.toFixed(2),n.dur.toFixed(2),nm(n.med),n.med.toFixed(2),n.cent,DEG12[n.rel],n.inS?1:0,n.chord,n.turn,n.on,n.off,n.sd,n.vr,n.vd,n.db,n.conf,n.iv,n.gap,n.flag].join(';')));
+ L.push('');
+ L.push('## KONTUR  20 målinger/s: tid_s;midi (2 decimaler). Tom værdi = ingen stemt lyd. Rå værdier før udglatning.');
+ let last=-1,acc=[],tb=0;
+ const flush=()=>{const v=acc.filter(x=>x!==null);L.push(`${tb.toFixed(2)};${v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(2):''}`)};
+ let gapOpen=false;
+ for(const f of DX.F){const b=Math.floor(f[0]*20)/20;if(b!==last){if(last>=0){const v=acc.filter(x=>x!==null);if(v.length){flush();gapOpen=false}else if(!gapOpen){flush();gapOpen=true}}last=b;tb=b;acc=[]}acc.push(f[1])}
+ if(last>=0)flush();
+ return L.join('\n');
+}
+$('shareDX').onclick=async()=>{
+ if(!DX.F.length){$('logInfo').textContent='Slå mikrofonen til og syng først.';return}
+ const t=dxText(),name=`sang-log-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')}.txt`;
+ try{const file=new File([t],name,{type:'text/plain'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Sang-log'});$('logInfo').textContent='Delt som fil.';return}}catch(e){if(e&&e.name==='AbortError')return}
+ const box=$('logBox');box.value=t;box.style.display='block';
+ try{await navigator.clipboard.writeText(t);$('logInfo').textContent=`Kopieret (${Math.round(t.length/1024)} KB) – indsæt i chatten.`}
+ catch(e){box.focus();box.select();$('logInfo').textContent='Markér teksten herunder og kopiér den.'}
+};
 
 /* ---------- egen stemme i ørerne ---------- */
 let micSrc=null,monOut=null,fxNodes=[];
@@ -582,7 +649,7 @@ function bassNote(m,t,len){
  gn.gain.setValueAtTime(0,t);gn.gain.linearRampToValueAtTime(.32,t+.02);gn.gain.setTargetAtTime(.18,t+.05,.3);gn.gain.setTargetAtTime(0,t+len-.06,.05);o.start(t);o.stop(t+len+.5);
 }
 function scheduleBar(ci,t){
- const pr=curProg(),e=pr[ci%pr.length],bd=barDur(),rpc=(curRoot+e[0])%12;
+ const pr=curProg(),e=pr[ci%pr.length],bd=barDur(),rpc=(curRoot+e[0])%12;DX.ev(DX.pc(t),'akkord',`${NAMES[rpc]}${SUF[e[1]]} (${e[2]}) takt ${ci+1}`);
  const bass=36+rpc;bassNote(bass,t,bd/2);bassNote(bass+(e[1]==='m'||e[1]==='m7'?7:7),t+bd/2,bd/2);
  for(const x of Q[e[1]]){const pc=(rpc+x)%12;let m=55+((pc-55)%12+12)%12;padNote(m,t,bd,.05)}
 }
