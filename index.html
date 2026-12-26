@@ -143,6 +143,15 @@ input[type=range]{accent-color:var(--field);height:32px}
 .lvLow label{display:block;margin-bottom:4px}
 #lvGate{-webkit-appearance:none;appearance:none;height:14px;margin:15px 0;border-radius:7px;background:linear-gradient(90deg,#17b3a3 var(--lv,0%),rgba(255,255,255,.16) var(--lv,0%))}
 #lvGate::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;border-radius:50%;background:#fff}
+.lvGraph canvas{touch-action:none}
+.lvTools{position:absolute;right:10px;bottom:10px;display:flex;gap:8px;transition:opacity .25s,visibility .25s}
+.lvTools button{width:46px;min-height:46px;padding:0;display:grid;place-items:center;background:rgba(74,11,39,.85);color:#fff3f7;border:1px solid rgba(255,255,255,.3)}
+.lvTools svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.lvTools button:disabled{opacity:.4}
+.live.full[open]{padding:0;grid-template:"graph" minmax(0,1fr)/minmax(0,1fr)}
+.full .lvTop,.full .lvNow,.full .lvLow{display:none}
+.full .lvGraph,.full .lvStart{border-radius:0}
+.full.bare .lvTools{opacity:0;visibility:hidden}
 @media(orientation:landscape) and (max-height:600px){
  .live[open]{grid-template:"top graph" auto "now graph" minmax(0,1fr) "low graph" auto/minmax(0,.8fr) minmax(0,1fr)}
  .lvNow{align-self:center}.lvNote{font-size:min(17vw,30vh)}.lvDeg,.lvCents{font-size:16px;min-height:0;margin-top:6px}.lvMeter{height:18px;margin-top:6px}#lvNeedle{height:30px}
@@ -156,7 +165,8 @@ input[type=range]{accent-color:var(--field);height:32px}
   <div class="meter lvMeter"><i class="zone"></i><i class="mid"></i><i id="lvNeedle"></i></div>
   <div class="lvCents" id="lvCents">Syng en tone</div>
  </div>
- <div class="lvGraph"><canvas id="lvCv"></canvas><div class="lvStart" id="lvStart"><button class="play" id="lvMic">Start mikrofon</button><p id="lvMsg" role="status"></p></div></div>
+ <div class="lvGraph"><canvas id="lvCv"></canvas><div class="lvStart" id="lvStart"><button class="play" id="lvMic">Start mikrofon</button><p id="lvMsg" role="status"></p></div>
+  <div class="lvTools"><button type="button" id="lvOut" aria-label="Zoom ud"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button type="button" id="lvIn" aria-label="Zoom ind"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button><button type="button" id="lvFull" aria-label="Vis kun linjen" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button></div></div>
  <div class="lvLow">
   <div><label for="lvGate">Ignorér lyd under</label><input type="range" id="lvGate" min="0" max="100" step="1"></div>
   <div><label for="lvDev">Lydindgang</label><select id="lvDev"><option value="">Standard</option></select></div>
@@ -220,7 +230,7 @@ const SCALES={
  blues:{n:'Mol-blues',iv:[0,3,5,6,7,10],d:['1','b3','4','b5','5','b7']}
 };
 const MODES={scale:'Skala op og ned',grav:'Tyngdekraft',focus:'Trin-fokus',pattern:'Sangmønstre',lick:'Vokal-lick',mix:'Bland det hele',drone:'Kun underlægning'};
-const DEF={scale:'minor',root:9,keyChg:'0',mode:'mix',lickLen:4,reps:1,bpm:80,gap:3,auto:'1',droneType:'chords',prog:'auto',droneVol:55,melVol:75,monVol:0,fx:'room',micDev:'',gate:15,lvAll:false};
+const DEF={scale:'minor',root:9,keyChg:'0',mode:'mix',lickLen:4,reps:1,bpm:80,gap:3,auto:'1',droneType:'chords',prog:'auto',droneVol:55,melVol:75,monVol:0,fx:'room',micDev:'',gate:15,lvAll:false,lvHalf:8};
 let S={...DEF};
 try{Object.assign(S,JSON.parse(localStorage.getItem('hl-drone')||'{}'))}catch(e){}
 if(!S.v){S.droneType='chords';S.prog='auto';S.v=2}
@@ -676,7 +686,7 @@ function drawTrace(){
 }
 requestAnimationFrame(drawTrace);
 /* ---------- live-visning ---------- */
-let lvLast=0,lvMid=null;
+let lvLast=0,lvMid=null,lvTone=null;
 const LV_TOL=20; // cent; "ramt" = så tæt på en tone i den valgte skala
 const lvHit=m=>{const n=Math.round(m);return Math.abs(m-n)*100<=LV_TOL&&(S.lvAll||SCALES[S.scale].iv.includes(((n-rootMidi(curRoot))%12+12)%12))};
 const live=$('live'),pick=(id,v)=>{$(id).value=v;$(id).dispatchEvent(new Event('input'))};
@@ -692,7 +702,7 @@ $('lvClose').onclick=()=>live.close();
 live.addEventListener('close',()=>history.replaceState(null,'',location.pathname+location.search));
 function openLive(){
  if(live.open)return;
- $('lvScale').value=S.lvAll?'all':S.scale;lvMid=null;live.showModal();live.focus();history.replaceState(null,'','#live');requestAnimationFrame(drawLive);
+ $('lvScale').value=S.lvAll?'all':S.scale;lvMid=lvTone=null;live.showModal();live.focus();history.replaceState(null,'','#live');requestAnimationFrame(drawLive);
 }
 $('liveOpen').onclick=()=>{openLive();if(!micOn)$('mic').click()};
 function liveShow(now,m){
@@ -707,28 +717,51 @@ function liveShow(now,m){
  $('lvNeedle').style.left=50+c+'%';
  $('lvCents').textContent=ok?'Lige på':`${Math.abs(c)} cent for ${c<0?'lav':'høj'}`;
 }
+/* zoom: lvHalf er antal halvtoner fra midten til kanten af grafen */
+const HALF_MIN=.75,HALF_MAX=14;
+function setZoom(h){S.lvHalf=Math.max(HALF_MIN,Math.min(HALF_MAX,h));$('lvIn').disabled=S.lvHalf<=HALF_MIN;$('lvOut').disabled=S.lvHalf>=HALF_MAX;save()}
+setZoom(+S.lvHalf||8);
+let bareT=0;
+function showTools(){live.classList.remove('bare');clearTimeout(bareT);if(live.classList.contains('full')&&micOn)bareT=setTimeout(()=>live.classList.add('bare'),3000)}
+function setFull(on){live.classList.toggle('full',on);$('lvFull').setAttribute('aria-pressed',on);$('lvFull').setAttribute('aria-label',on?'Vis alt igen':'Vis kun linjen');showTools()}
+$('lvIn').onclick=()=>{setZoom(S.lvHalf/1.5);showTools()};
+$('lvOut').onclick=()=>{setZoom(S.lvHalf*1.5);showTools()};
+$('lvFull').onclick=()=>setFull(!live.classList.contains('full'));
+live.addEventListener('close',()=>setFull(false));
+{const pts=new Map(),dist=()=>{const [a,b]=[...pts.values()];return Math.max(20,Math.hypot(a.x-b.x,a.y-b.y))};let d0=0,h0=8,pinched=false;
+ const c=$('lvCv');
+ c.onpointerdown=e=>{if(!pts.size)pinched=false;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});try{c.setPointerCapture(e.pointerId)}catch(_){}if(pts.size===2){d0=dist();h0=S.lvHalf;pinched=true}};
+ c.onpointermove=e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pts.size===2)setZoom(h0*d0/dist())};
+ c.onpointerup=()=>{if(pts.size===1&&!pinched){if(live.classList.contains('full')&&!live.classList.contains('bare')&&micOn){clearTimeout(bareT);live.classList.add('bare')}else showTools()}};
+ c.onlostpointercapture=c.onpointercancel=e=>pts.delete(e.pointerId);
+ c.onwheel=e=>{e.preventDefault();setZoom(S.lvHalf*Math.exp(e.deltaY*.002))};
+}
 function drawLive(){
  if(!live.open)return;
- $('lvStart').hidden=micOn;
+ if($('lvStart').hidden!==micOn){$('lvStart').hidden=micOn;showTools()}
  if(+$('lvRoot').value!==curRoot)$('lvRoot').value=curRoot;
  const el=$('lvCv'),W=el.clientWidth,H=el.clientHeight,dpr=devicePixelRatio||1,pw=Math.round(W*dpr),ph=Math.round(H*dpr);
  if(el.width!==pw||el.height!==ph){el.width=pw;el.height=ph}
  const g=el.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
  // grafen følger stemmen op og ned, men først når den nærmer sig kanten
- const root=rootMidi(curRoot),half=8,last=trace.length?trace[trace.length-1].m:null;
- if(last!==null){if(lvMid===null)lvMid=last;const d=last-lvMid;if(Math.abs(d)>half-2)lvMid+=(d-Math.sign(d)*(half-2))*.12}
- const mid=lvMid===null?root+7:lvMid,lo=mid-half,hi=mid+half,L=42,now=performance.now(),y=m=>H-(m-lo)/(hi-lo)*H,x=t=>L+(1-(now-t)/SPAN)*(W-L-10);
- g.font='600 13px Figtree,sans-serif';g.textBaseline='middle';
- for(let m=Math.ceil(lo);m<=hi;m++){const rel=((m-root)%12+12)%12;if(!S.lvAll&&!SCALES[S.scale].iv.includes(rel))continue;
-  const home=rel===0&&!S.lvAll;g.fillStyle=home?'rgba(255,255,255,.5)':'rgba(255,255,255,.16)';g.fillRect(L,y(m)-(home?1:.5),W-L,home?2:1);
-  if(y(m)>9&&y(m)<H-9){g.fillStyle='rgba(255,255,255,.85)';g.fillText(nm(m),8,y(m))}}
+ const root=rootMidi(curRoot),half=S.lvHalf,end=trace.length?trace[trace.length-1]:null,last=end?end.m:null;
+ if(last!==null){if(lvMid===null)lvMid=last;
+  if(half<=3){if(lvTone===null||Math.abs(end.a-lvTone)>.6)lvTone=Math.round(end.a);lvMid+=(lvTone-lvMid)*.18} // zoomet ind: hold tonen midt i billedet
+  else{lvTone=null;const d=last-lvMid,room=half*.75;if(Math.abs(d)>room)lvMid+=(d-Math.sign(d)*room)*.12}}
+ const mid=lvMid===null?root+7:lvMid,lo=mid-half,hi=mid+half,L=half<=3?50:42,now=performance.now(),y=m=>H-(m-lo)/(hi-lo)*H,x=t=>L+(1-(now-t)/SPAN)*(W-L-10);
+ g.font=`600 ${half<=3?16:13}px Figtree,sans-serif`;g.textBaseline='middle';
+ if(half<=2){g.fillStyle='rgba(255,255,255,.07)';for(let k=Math.ceil(lo*10);k<=hi*10;k++)g.fillRect(L,y(k/10)-.5,W-L,1)} // 10 cent pr. streg
+ for(let m=Math.floor(lo);m<=Math.ceil(hi);m++){const rel=((m-root)%12+12)%12,inS=S.lvAll||SCALES[S.scale].iv.includes(rel);if(!inS&&half>4)continue;
+  if(inS&&half<=5){g.fillStyle='rgba(143,240,228,.13)';g.fillRect(L,y(m+LV_TOL/100),W-L,y(m-LV_TOL/100)-y(m+LV_TOL/100))} // det turkise felt = ramt
+  const home=rel===0&&!S.lvAll;g.fillStyle=home?'rgba(255,255,255,.5)':inS?'rgba(255,255,255,.2)':'rgba(255,255,255,.08)';g.fillRect(L,y(m)-(home?1:.5),W-L,home?2:1);
+  if(y(m)>9&&y(m)<H-9){g.fillStyle=inS?'rgba(255,255,255,.85)':'rgba(255,255,255,.4)';g.fillText(nm(m),6,y(m))}}
  g.save();g.beginPath();g.rect(L,0,W-L,H);g.clip();
- // farven bruger et kort gennemsnit, så naturlig vibrato ikke får linjen til at blinke
+ // zoomet ud bruger farven et kort gennemsnit, så naturlig vibrato ikke får linjen til at blinke
  g.lineJoin=g.lineCap='round';let prev=null,hit=null;
  const ink=h=>{g.strokeStyle=h?'#8ff0e4':'#ff8fb4';g.lineWidth=h?6:3};
  for(const p of trace){
   if(p.m===null){if(prev)g.stroke();prev=null;continue}
-  const h=lvHit(p.a),join=prev&&Math.abs(p.m-prev.m)<2.5;
+  const h=lvHit(half<=5?p.m:p.a),join=prev&&Math.abs(p.m-prev.m)<2.5;
   if(!join||h!==hit){if(prev)g.stroke();g.beginPath();ink(h);hit=h;const q=join?prev:p;g.moveTo(x(q.t),y(q.m))}
   g.lineTo(x(p.t),y(p.m));prev=p}
  if(prev)g.stroke();
