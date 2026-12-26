@@ -91,6 +91,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
      <button class="play" id="play">Start</button>
      <button class="ghost" id="again" disabled>Gentag frasen</button>
      <button class="mic" id="mic" aria-pressed="false">Mikrofon</button>
+     <button class="ghost" id="liveOpen">Live-visning</button>
     </div>
     <p class="note">Brug høretelefoner, når mikrofonen er tændt. Ellers hører den underlægningen i stedet for dig. Lyden spiller også, når iPhonen står på lydløs.</p>
    </div>
@@ -117,6 +118,49 @@ input[type=range]{accent-color:var(--field);height:32px}
 .seg button[aria-pressed=true]{background:var(--field);color:var(--fieldInk);border-color:var(--field)}
 .foot{color:var(--mute);font-size:14px}
 </style>
+<style>
+.live{width:100%;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;border:0;padding:12px 16px;background:#2a0415;color:#fff3f7;overflow:hidden}
+.live:focus{outline:none}
+.live[open]{display:grid;gap:10px;grid-template:"top" auto "now" auto "graph" minmax(0,1fr) "low" auto/minmax(0,1fr)}
+.lvTop{grid-area:top;display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:8px}
+.live select{background:#4a0b27;color:inherit;border-color:rgba(255,255,255,.25)}
+.lvTop button{min-height:44px;padding:0 16px}
+.lvNow{grid-area:now;text-align:center;transition:opacity .2s}.lvNow.idle{opacity:.4}
+.lvNote{font-size:clamp(96px,min(38vw,22vh),240px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.lvNote small{font-size:.32em;opacity:.7;margin-left:.08em}
+.lvNow.ok .lvNote{color:#8ff0e4}
+.lvDeg{font-size:20px;min-height:31px}
+.lvMeter{height:30px;margin:10px 4px 0;border-radius:15px}
+#lvNeedle{position:absolute;left:50%;top:-6px;width:12px;height:42px;margin-left:-6px;border-radius:6px;background:#ffc2d6;transition:left .08s linear}
+.lvNow.ok #lvNeedle{background:#8ff0e4}
+.lvCents{font-size:20px;font-weight:600;margin-top:12px;font-variant-numeric:tabular-nums}
+.lvGraph{grid-area:graph;position:relative;background:rgba(0,0,0,.3);border-radius:14px;min-height:0}
+.lvGraph canvas{position:absolute;inset:0;width:100%;height:100%}
+.lvStart{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;padding:16px;text-align:center;background:rgba(42,4,21,.85);border-radius:14px}
+.lvStart[hidden]{display:none}.lvStart p{margin:0;max-width:34ch}
+.lvLow{grid-area:low;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;font-size:14px}
+.lvLow label{display:block;margin-bottom:4px}
+#lvGate{-webkit-appearance:none;appearance:none;height:14px;margin:15px 0;border-radius:7px;background:linear-gradient(90deg,#17b3a3 var(--lv,0%),rgba(255,255,255,.16) var(--lv,0%))}
+#lvGate::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;border-radius:50%;background:#fff}
+@media(orientation:landscape) and (max-height:600px){
+ .live[open]{grid-template:"top graph" auto "now graph" minmax(0,1fr) "low graph" auto/minmax(0,.8fr) minmax(0,1fr)}
+ .lvNow{align-self:center}.lvNote{font-size:min(17vw,30vh)}.lvDeg,.lvCents{font-size:16px;min-height:0;margin-top:6px}.lvMeter{height:18px;margin-top:6px}#lvNeedle{height:30px}
+}
+</style>
+<dialog class="live" id="live" tabindex="-1" autofocus aria-label="Live-visning af tonehøjde">
+ <div class="lvTop"><select id="lvRoot" aria-label="Grundtone"></select><select id="lvScale" aria-label="Skala"></select><button class="ghost" id="lvClose">Luk</button></div>
+ <div class="lvNow idle" id="lvNow">
+  <div class="lvNote" id="lvNote">–</div>
+  <div class="lvDeg" id="lvDeg"></div>
+  <div class="meter lvMeter"><i class="zone"></i><i class="mid"></i><i id="lvNeedle"></i></div>
+  <div class="lvCents" id="lvCents">Syng en tone</div>
+ </div>
+ <div class="lvGraph"><canvas id="lvCv"></canvas><div class="lvStart" id="lvStart"><button class="play" id="lvMic">Start mikrofon</button><p id="lvMsg" role="status"></p></div></div>
+ <div class="lvLow">
+  <div><label for="lvGate">Ignorér lyd under</label><input type="range" id="lvGate" min="0" max="100" step="1"></div>
+  <div><label for="lvDev">Lydindgang</label><select id="lvDev"><option value="">Standard</option></select></div>
+ </div>
+</dialog>
 <main class="band">
  <div class="wrap ctl">
   <section class="grp">
@@ -175,7 +219,7 @@ const SCALES={
  blues:{n:'Mol-blues',iv:[0,3,5,6,7,10],d:['1','b3','4','b5','5','b7']}
 };
 const MODES={scale:'Skala op og ned',grav:'Tyngdekraft',focus:'Trin-fokus',pattern:'Sangmønstre',lick:'Vokal-lick',mix:'Bland det hele',drone:'Kun underlægning'};
-const DEF={scale:'minor',root:9,keyChg:'0',mode:'mix',lickLen:4,reps:1,bpm:80,gap:3,auto:'1',droneType:'chords',prog:'auto',droneVol:55,melVol:75,monVol:0,fx:'room',micDev:''};
+const DEF={scale:'minor',root:9,keyChg:'0',mode:'mix',lickLen:4,reps:1,bpm:80,gap:3,auto:'1',droneType:'chords',prog:'auto',droneVol:55,melVol:75,monVol:0,fx:'room',micDev:'',gate:15,lvAll:false};
 let S={...DEF};
 try{Object.assign(S,JSON.parse(localStorage.getItem('hl-drone')||'{}'))}catch(e){}
 if(!S.v){S.droneType='chords';S.prog='auto';S.v=2}
@@ -385,7 +429,7 @@ $('again').onclick=async()=>{
 let mic=null,an=null,buf=null,sungLog=null,trace=[],stab={n:null,t:0,done:false},micOn=false;
 const DEG12=['1','b2','2','b3','3','4','b5','5','b6','6','b7','7'];
 function yin(b,sr){
- let r=0;for(let i=0;i<b.length;i++)r+=b[i]*b[i];yinRms=Math.sqrt(r/b.length);yinConf=1;if(yinRms<.004)return -1;
+ let r=0;for(let i=0;i<b.length;i++)r+=b[i]*b[i];yinRms=Math.sqrt(r/b.length);yinConf=1;if(yinRms<gateRms(S.gate))return -1;
  const W=1024,lo=Math.floor(sr/700),hi=Math.min(Math.floor(sr/60),b.length-W-1),d=new Float32Array(hi+1);
  let run=0;d[0]=1;
  for(let t=1;t<=hi;t++){let s=0;for(let i=0;i<W;i++){const x=b[i]-b[i+t];s+=x*x}run+=s;d[t]=s*t/(run||1)}
@@ -395,6 +439,7 @@ function yin(b,sr){
  yinConf=d[bt];return d[bt]<.35?par(bt):-1;
 }
 let yinRms=0,yinConf=1;
+const gateRms=v=>.002*10**(v/50),rmsPos=r=>Math.max(0,Math.min(100,50*Math.log10(Math.max(r,1e-6)/.002))); // skyderen 0-100 er logaritmisk
 function showSung(p){
  if(!sungLog){$('sung').textContent='';return}
  $('sung').innerHTML='Du sang: '+(sungLog.length?sungLog.map(x=>`<em>${x}</em>`).join(' '):'…');
@@ -407,7 +452,7 @@ function onNote(m){
  if(!stab.done&&now-stab.t>140){stab.done=true;if(sungLog){sungLog.push(DEG12[rel]);showSung()}}
 }
 let hist=[],lastGood=0,lastM=null,lastUi=0;
-function tunerMsg(t){$('tuner').classList.add('msg');$('tLabel').textContent=t;$('needle').style.opacity=.25}
+function tunerMsg(t){$('lvMsg').textContent=t;$('tuner').classList.add('msg');$('tLabel').textContent=t;$('needle').style.opacity=.25}
 function tunerShow(n,c,rel,inS){
  const tu=$('tuner');tu.classList.remove('msg');
  $('tNote').textContent=NAMES[(n%12+12)%12]+(Math.floor(n/12)-1);
@@ -432,7 +477,7 @@ function micTick(){
   if(now-lastUi>60){lastUi=now;tunerShow(n,c,rel,inS)}
   trace.push({t:now,m});onNote(m);segment(m,now);
  }else{segment(null,now);trace.push({t:now,m:null});if(now-lastGood>300)$('needle').style.opacity=.25;if(sungPc!==null){sungPc=null;drawRing()}stab={n:null,t:0,done:false}}
- DX.frame(now,rawM,m);
+ DX.frame(now,rawM,m);liveShow(now,m);
  requestAnimationFrame(micTick);
 }
 /* ---------- sang-log til analyse ---------- */
@@ -594,6 +639,7 @@ async function listDevices(){
   const sel=$('micDev');sel.innerHTML='<option value="">Standard</option>';
   ds.forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||('Mikrofon '+(i+1));sel.appendChild(o)});
   sel.value=ds.some(d=>d.deviceId===S.micDev)?S.micDev:'';
+  $('lvDev').innerHTML=sel.innerHTML;$('lvDev').value=sel.value;
  }catch(e){}
 }
 $('mic').onclick=async()=>{
@@ -628,6 +674,58 @@ function drawTrace(){
  g.stroke();followChord();requestAnimationFrame(drawTrace);
 }
 requestAnimationFrame(drawTrace);
+/* ---------- live-visning ---------- */
+let lvLast=0,lvMid=null;
+const live=$('live'),pick=(id,v)=>{$(id).value=v;$(id).dispatchEvent(new Event('input'))};
+$('lvRoot').innerHTML=$('root').innerHTML;
+$('lvScale').innerHTML='<option value="all">Alle toner</option>'+Object.entries(SCALES).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('');
+$('lvGate').value=S.gate;
+$('lvGate').oninput=e=>{S.gate=+e.target.value;save()};
+$('lvRoot').onchange=e=>pick('root',e.target.value);
+$('lvDev').onchange=e=>pick('micDev',e.target.value);
+$('lvScale').onchange=e=>{S.lvAll=e.target.value==='all';save();if(!S.lvAll)$('scaleSeg').querySelector(`[data-k="${e.target.value}"]`).click()};
+$('lvMic').onclick=()=>$('mic').click();
+$('lvClose').onclick=()=>live.close();
+live.addEventListener('close',()=>history.replaceState(null,'',location.pathname+location.search));
+function openLive(){
+ if(live.open)return;
+ $('lvScale').value=S.lvAll?'all':S.scale;lvMid=null;live.showModal();live.focus();history.replaceState(null,'','#live');requestAnimationFrame(drawLive);
+}
+$('liveOpen').onclick=()=>{openLive();if(!micOn)$('mic').click()};
+function liveShow(now,m){
+ if(!live.open||now-lvLast<70)return;lvLast=now;
+ $('lvGate').style.setProperty('--lv',rmsPos(yinRms)+'%');
+ const box=$('lvNow');box.classList.toggle('idle',m===null);
+ if(m===null){box.classList.remove('ok');return}
+ const n=Math.round(m),c=Math.round((m-n)*100),rel=((n-rootMidi(curRoot))%12+12)%12,ok=Math.abs(c)<=15;
+ box.classList.toggle('ok',ok);
+ $('lvNote').innerHTML=`${NAMES[(n%12+12)%12]}<small>${Math.floor(n/12)-1}</small>`;
+ $('lvDeg').textContent=S.lvAll?'':`trin ${DEG12[rel]}${SCALES[S.scale].iv.includes(rel)?'':' · uden for skalaen'}`;
+ $('lvNeedle').style.left=50+c+'%';
+ $('lvCents').textContent=ok?'Lige på':`${Math.abs(c)} cent for ${c<0?'lav':'høj'}`;
+}
+function drawLive(){
+ if(!live.open)return;
+ $('lvStart').hidden=micOn;
+ if(+$('lvRoot').value!==curRoot)$('lvRoot').value=curRoot;
+ const el=$('lvCv'),W=el.clientWidth,H=el.clientHeight,dpr=devicePixelRatio||1,pw=Math.round(W*dpr),ph=Math.round(H*dpr);
+ if(el.width!==pw||el.height!==ph){el.width=pw;el.height=ph}
+ const g=el.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+ // grafen følger stemmen op og ned, men først når den nærmer sig kanten
+ const root=rootMidi(curRoot),half=8,last=trace.length?trace[trace.length-1].m:null;
+ if(last!==null){if(lvMid===null)lvMid=last;const d=last-lvMid;if(Math.abs(d)>half-2)lvMid+=(d-Math.sign(d)*(half-2))*.12}
+ const mid=lvMid===null?root+7:lvMid,lo=mid-half,hi=mid+half,L=42,now=performance.now(),y=m=>H-(m-lo)/(hi-lo)*H,x=t=>L+(1-(now-t)/SPAN)*(W-L-10);
+ g.font='600 13px Figtree,sans-serif';g.textBaseline='middle';
+ for(let m=Math.ceil(lo);m<=hi;m++){const rel=((m-root)%12+12)%12;if(!S.lvAll&&!SCALES[S.scale].iv.includes(rel))continue;
+  const home=rel===0&&!S.lvAll;g.fillStyle=home?'rgba(255,255,255,.5)':'rgba(255,255,255,.16)';g.fillRect(L,y(m)-(home?1:.5),W-L,home?2:1);
+  if(y(m)>9&&y(m)<H-9){g.fillStyle='rgba(255,255,255,.85)';g.fillText(nm(m),8,y(m))}}
+ g.save();g.beginPath();g.rect(L,0,W-L,H);g.clip();
+ g.strokeStyle='#8ff0e4';g.lineWidth=4;g.lineJoin=g.lineCap='round';g.beginPath();let prev=null;
+ for(const p of trace){if(p.m!==null)prev!==null&&Math.abs(p.m-prev)<2.5?g.lineTo(x(p.t),y(p.m)):g.moveTo(x(p.t),y(p.m));prev=p.m}
+ g.stroke();
+ if(micOn&&last!==null){g.fillStyle='#fff';g.beginPath();g.arc(W-10,y(last),6,0,7);g.fill()}
+ g.restore();requestAnimationFrame(drawLive);
+}
 /* ---------- akkorder ---------- */
 const Q={M:[0,4,7],m:[0,3,7],d7:[0,4,7,10],m7:[0,3,7,10]},SUF={M:'',m:'m',d7:'7',m7:'m7'};
 const PB={
@@ -702,6 +800,7 @@ document.addEventListener('visibilitychange',()=>{
  if(micOn&&mic&&mic.getTracks().some(t=>t.readyState==='ended')){micOn=false;$('mic').setAttribute('aria-pressed','false');tunerMsg('Mikrofonen stoppede, da skærmen slukkede. Tryk Mikrofon igen.')}
 });
 refresh();
+if(location.hash==='#live')openLive();
 }
 </script>
 </body>
