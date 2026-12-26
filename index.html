@@ -128,6 +128,7 @@ input[type=range]{accent-color:var(--field);height:32px}
 .lvNow{grid-area:now;text-align:center;transition:opacity .2s}.lvNow.idle{opacity:.4}
 .lvNote{font-size:clamp(96px,min(38vw,22vh),240px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
 .lvNote small{font-size:.32em;opacity:.7;margin-left:.08em}
+.lvMeter .zone{left:30%;width:40%}
 .lvNow.ok .lvNote{color:#8ff0e4}
 .lvDeg{font-size:20px;min-height:31px}
 .lvMeter{height:30px;margin:10px 4px 0;border-radius:15px}
@@ -451,7 +452,7 @@ function onNote(m){
  if(n!==stab.n){stab={n,t:now,done:false};return}
  if(!stab.done&&now-stab.t>140){stab.done=true;if(sungLog){sungLog.push(DEG12[rel]);showSung()}}
 }
-let hist=[],lastGood=0,lastM=null,lastUi=0;
+let avgM=null,hist=[],lastGood=0,lastM=null,lastUi=0;
 function tunerMsg(t){$('lvMsg').textContent=t;$('tuner').classList.add('msg');$('tLabel').textContent=t;$('needle').style.opacity=.25}
 function tunerShow(n,c,rel,inS){
  const tu=$('tuner');tu.classList.remove('msg');
@@ -475,8 +476,8 @@ function micTick(){
   const n=Math.round(m),c=Math.round((m-n)*100),rel=((n-rootMidi(curRoot))%12+12)%12;
   const inS=SCALES[S.scale].iv.includes(rel);
   if(now-lastUi>60){lastUi=now;tunerShow(n,c,rel,inS)}
-  trace.push({t:now,m});onNote(m);segment(m,now);
- }else{segment(null,now);trace.push({t:now,m:null});if(now-lastGood>300)$('needle').style.opacity=.25;if(sungPc!==null){sungPc=null;drawRing()}stab={n:null,t:0,done:false}}
+  avgM=avgM!==null&&Math.abs(m-avgM)<.7?avgM+(m-avgM)*.15:m;trace.push({t:now,m,a:avgM});onNote(m);segment(m,now);
+ }else{segment(null,now);avgM=null;trace.push({t:now,m:null});if(now-lastGood>300)$('needle').style.opacity=.25;if(sungPc!==null){sungPc=null;drawRing()}stab={n:null,t:0,done:false}}
  DX.frame(now,rawM,m);liveShow(now,m);
  requestAnimationFrame(micTick);
 }
@@ -676,6 +677,8 @@ function drawTrace(){
 requestAnimationFrame(drawTrace);
 /* ---------- live-visning ---------- */
 let lvLast=0,lvMid=null;
+const LV_TOL=20; // cent; "ramt" = så tæt på en tone i den valgte skala
+const lvHit=m=>{const n=Math.round(m);return Math.abs(m-n)*100<=LV_TOL&&(S.lvAll||SCALES[S.scale].iv.includes(((n-rootMidi(curRoot))%12+12)%12))};
 const live=$('live'),pick=(id,v)=>{$(id).value=v;$(id).dispatchEvent(new Event('input'))};
 $('lvRoot').innerHTML=$('root').innerHTML;
 $('lvScale').innerHTML='<option value="all">Alle toner</option>'+Object.entries(SCALES).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('');
@@ -697,8 +700,8 @@ function liveShow(now,m){
  $('lvGate').style.setProperty('--lv',rmsPos(yinRms)+'%');
  const box=$('lvNow');box.classList.toggle('idle',m===null);
  if(m===null){box.classList.remove('ok');return}
- const n=Math.round(m),c=Math.round((m-n)*100),rel=((n-rootMidi(curRoot))%12+12)%12,ok=Math.abs(c)<=15;
- box.classList.toggle('ok',ok);
+ const n=Math.round(m),c=Math.round((m-n)*100),rel=((n-rootMidi(curRoot))%12+12)%12,ok=Math.abs(c)<=LV_TOL;
+ box.classList.toggle('ok',lvHit(m));
  $('lvNote').innerHTML=`${NAMES[(n%12+12)%12]}<small>${Math.floor(n/12)-1}</small>`;
  $('lvDeg').textContent=S.lvAll?'':`trin ${DEG12[rel]}${SCALES[S.scale].iv.includes(rel)?'':' · uden for skalaen'}`;
  $('lvNeedle').style.left=50+c+'%';
@@ -720,9 +723,15 @@ function drawLive(){
   const home=rel===0&&!S.lvAll;g.fillStyle=home?'rgba(255,255,255,.5)':'rgba(255,255,255,.16)';g.fillRect(L,y(m)-(home?1:.5),W-L,home?2:1);
   if(y(m)>9&&y(m)<H-9){g.fillStyle='rgba(255,255,255,.85)';g.fillText(nm(m),8,y(m))}}
  g.save();g.beginPath();g.rect(L,0,W-L,H);g.clip();
- g.strokeStyle='#8ff0e4';g.lineWidth=4;g.lineJoin=g.lineCap='round';g.beginPath();let prev=null;
- for(const p of trace){if(p.m!==null)prev!==null&&Math.abs(p.m-prev)<2.5?g.lineTo(x(p.t),y(p.m)):g.moveTo(x(p.t),y(p.m));prev=p.m}
- g.stroke();
+ // farven bruger et kort gennemsnit, så naturlig vibrato ikke får linjen til at blinke
+ g.lineJoin=g.lineCap='round';let prev=null,hit=null;
+ const ink=h=>{g.strokeStyle=h?'#8ff0e4':'#ff8fb4';g.lineWidth=h?6:3};
+ for(const p of trace){
+  if(p.m===null){if(prev)g.stroke();prev=null;continue}
+  const h=lvHit(p.a),join=prev&&Math.abs(p.m-prev.m)<2.5;
+  if(!join||h!==hit){if(prev)g.stroke();g.beginPath();ink(h);hit=h;const q=join?prev:p;g.moveTo(x(q.t),y(q.m))}
+  g.lineTo(x(p.t),y(p.m));prev=p}
+ if(prev)g.stroke();
  if(micOn&&last!==null){g.fillStyle='#fff';g.beginPath();g.arc(W-10,y(last),6,0,7);g.fill()}
  g.restore();requestAnimationFrame(drawLive);
 }
