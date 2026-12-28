@@ -130,7 +130,7 @@ input[type=range]{accent-color:var(--field);height:32px}
 .lvNote small{font-size:.32em;opacity:.7;margin-left:.08em}
 .lvMeter .zone{left:30%;width:40%}
 .lvNow.ok .lvNote{color:#8ff0e4}
-.lvDeg{font-size:20px;min-height:31px}
+.lvDeg{font-size:13px;min-height:22px;opacity:.55;letter-spacing:.02em}
 .lvMeter{height:30px;margin:10px 4px 0;border-radius:15px}
 #lvNeedle{position:absolute;left:50%;top:-6px;width:12px;height:42px;margin-left:-6px;border-radius:6px;background:#ffc2d6;transition:left .08s linear}
 .lvNow.ok #lvNeedle{background:#8ff0e4}
@@ -154,7 +154,7 @@ input[type=range]{accent-color:var(--field);height:32px}
 .full.bare .lvTools{opacity:0;visibility:hidden}
 @media(orientation:landscape) and (max-height:600px){
  .live[open]{grid-template:"top graph" auto "now graph" minmax(0,1fr) "low graph" auto/minmax(0,.8fr) minmax(0,1fr)}
- .lvNow{align-self:center}.lvNote{font-size:min(17vw,30vh)}.lvDeg,.lvCents{font-size:16px;min-height:0;margin-top:6px}.lvMeter{height:18px;margin-top:6px}#lvNeedle{height:30px}
+ .lvNow{align-self:center}.lvNote{font-size:min(17vw,30vh)}.lvCents{font-size:16px;margin-top:6px}.lvDeg{font-size:12px;min-height:0;margin-top:4px}.lvMeter{height:18px;margin-top:6px}#lvNeedle{height:30px}
 }
 </style>
 <dialog class="live" id="live" tabindex="-1" autofocus aria-label="Live-visning af tonehøjde">
@@ -728,8 +728,8 @@ function liveShow(now,m){
  if(m===null){box.classList.remove('ok');return}
  const n=Math.round(m),c=Math.round((m-n)*100),rel=((n-rootMidi(curRoot))%12+12)%12,ok=Math.abs(c)<=LV_TOL;
  box.classList.toggle('ok',lvHit(m));
- $('lvNote').innerHTML=`${NAMES[(n%12+12)%12]}<small>${Math.floor(n/12)-1}</small>`;
- $('lvDeg').textContent=S.lvAll?'':`trin ${DEG12[rel]}${SCALES[S.scale].iv.includes(rel)?'':' · uden for skalaen'}`;
+ $('lvNote').textContent=DEG12[rel];
+ $('lvDeg').textContent=`${nm(n)} · grundtone ${NAMES[curRoot]}${S.lvAll||SCALES[S.scale].iv.includes(rel)?'':' · uden for skalaen'}`;
  $('lvNeedle').style.left=50+c+'%';
  $('lvCents').textContent=ok?'Lige på':`${Math.abs(c)} cent for ${c<0?'lav':'høj'}`;
 }
@@ -764,13 +764,14 @@ function drawLive(){
  if(last!==null){if(lvMid===null)lvMid=last;
   if(half<=3){if(lvTone===null||Math.abs(end.a-lvTone)>.6)lvTone=Math.round(end.a);lvMid+=(lvTone-lvMid)*.18} // zoomet ind: hold tonen midt i billedet
   else{lvTone=null;const d=last-lvMid,room=half*.75;if(Math.abs(d)>room)lvMid+=(d-Math.sign(d)*room)*.12}}
- const mid=lvMid===null?root+7:lvMid,lo=mid-half,hi=mid+half,L=half<=3?50:42,now=performance.now(),y=m=>H-(m-lo)/(hi-lo)*H,x=t=>L+(1-(now-t)/SPAN)*(W-L-10);
- g.font=`600 ${half<=3?16:13}px Figtree,sans-serif`;g.textBaseline='middle';
+ const mid=lvMid===null?root+7:lvMid,lo=mid-half,hi=mid+half,L=half<=3?64:56,now=performance.now(),y=m=>H-(m-lo)/(hi-lo)*H,x=t=>L+(1-(now-t)/SPAN)*(W-L-10);
+ g.textBaseline='middle';
  if(half<=2){g.fillStyle='rgba(255,255,255,.07)';for(let k=Math.ceil(lo*10);k<=hi*10;k++)g.fillRect(L,y(k/10)-.5,W-L,1)} // 10 cent pr. streg
  for(let m=Math.floor(lo);m<=Math.ceil(hi);m++){const rel=((m-root)%12+12)%12,inS=S.lvAll||SCALES[S.scale].iv.includes(rel);if(!inS&&half>4)continue;
   if(inS&&half<=5){g.fillStyle='rgba(143,240,228,.13)';g.fillRect(L,y(m+LV_TOL/100),W-L,y(m-LV_TOL/100)-y(m+LV_TOL/100))} // det turkise felt = ramt
   const home=rel===0&&!S.lvAll;g.fillStyle=home?'rgba(255,255,255,.5)':inS?'rgba(255,255,255,.2)':'rgba(255,255,255,.08)';g.fillRect(L,y(m)-(home?1:.5),W-L,home?2:1);
-  if(y(m)>9&&y(m)<H-9){g.fillStyle=inS?'rgba(255,255,255,.85)':'rgba(255,255,255,.4)';g.fillText(nm(m),6,y(m))}}
+  if(y(m)>9&&y(m)<H-9){const dl=DEG12[rel];g.font=`700 ${half<=3?17:14}px Figtree,sans-serif`;g.fillStyle=inS?'rgba(255,255,255,.9)':'rgba(255,255,255,.4)';g.fillText(dl,6,y(m));
+   const w=g.measureText(dl).width;g.font=`500 ${half<=3?10:9}px Figtree,sans-serif`;g.fillStyle='rgba(255,255,255,.4)';g.fillText(nm(m),10+w,y(m)+1)}}
  g.save();g.beginPath();g.rect(L,0,W-L,H);g.clip();
  // zoomet ud bruger farven et kort gennemsnit, så naturlig vibrato ikke får linjen til at blinke
  g.lineJoin=g.lineCap='round';let prev=null,hit=null;
