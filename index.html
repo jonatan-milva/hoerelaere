@@ -185,6 +185,7 @@ input[type=range]{accent-color:var(--field);height:32px}
   <section class="grp">
    <h2>Øvelse</h2>
    <div class="row"><span class="lbl">Hvad spilles</span><div class="seg" id="modeSeg"></div></div>
+   <div class="row"><span class="lbl">Tyngdekraft – øv trin</span><div class="seg" id="gravSeg"></div></div>
    <div class="row"><label for="lickLen">Lick-længde <output id="lickLenO"></output></label><input type="range" id="lickLen" min="3" max="7" step="1"></div>
    <div class="row"><label for="reps">Hver frase spilles <output id="repsO"></output></label><input type="range" id="reps" min="1" max="3" step="1"></div>
   </section>
@@ -230,7 +231,7 @@ const SCALES={
  blues:{n:'Mol-blues',iv:[0,3,5,6,7,10],d:['1','b3','4','b5','5','b7']}
 };
 const MODES={scale:'Skala op og ned',grav:'Tyngdekraft',focus:'Trin-fokus',pattern:'Sangmønstre',lick:'Vokal-lick',mix:'Bland det hele',drone:'Kun underlægning'};
-const DEF={scale:'minor',root:9,keyChg:'0',mode:'mix',lickLen:4,reps:1,bpm:80,gap:3,auto:'1',droneType:'chords',prog:'auto',droneVol:55,melVol:75,monVol:0,fx:'room',micDev:'',gate:15,lvAll:false,lvHalf:8};
+const DEF={scale:'minor',root:9,keyChg:'0',mode:'mix',lickLen:4,reps:1,bpm:80,gap:3,auto:'1',droneType:'chords',prog:'auto',droneVol:55,melVol:75,monVol:0,fx:'room',micDev:'',gravDegs:[],gate:15,lvAll:false,lvHalf:8};
 let S={...DEF};
 try{Object.assign(S,JSON.parse(localStorage.getItem('hl-drone')||'{}'))}catch(e){}
 if(!S.v){S.droneType='chords';S.prog='auto';S.v=2}
@@ -278,7 +279,17 @@ function drawRing(active){if(active!==undefined)lastActive=active;active=lastAct
  $('ring').innerHTML=`<svg viewBox="0 0 300 300" style="color:var(--fieldInk)">${h}</svg>`;
 }
 function degRow(seq,on){$('degs').innerHTML=seq.map((d,i)=>`<span class="${i===on?'on':''}">${d}</span>`).join('')}
-function refresh(){drawRing(null);if(!running){$('degs').innerHTML='';$('meta').textContent=`${NAMES[curRoot]} ${SCALES[S.scale].n.toLowerCase()} · ${MODES[S.mode]}`}}
+function gravChips(){
+ const d=SCALES[S.scale].d.slice(1),sel=(S.gravDegs||[]).filter(x=>d.includes(x));
+ $('gravSeg').innerHTML=`<button type="button" data-g="" aria-pressed="${!sel.length}">Alle</button>`+d.map(x=>`<button type="button" data-g="${x}" aria-pressed="${sel.includes(x)}">${x}</button>`).join('');
+}
+$('gravSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;const g=b.dataset.g;
+ let a=(S.gravDegs||[]).filter(x=>SCALES[S.scale].d.includes(x));
+ if(!g)a=[];else a=a.includes(g)?a.filter(x=>x!==g):a.concat(g);
+ S.gravDegs=a;lastGrav=-1;gravN=0;
+ if(S.mode!=='grav'){S.mode='grav';for(const x of $('modeSeg').children)x.setAttribute('aria-pressed',x.dataset.k==='grav')}
+ save();gravChips();refresh()};
+function refresh(){gravChips();drawRing(null);if(!running){$('degs').innerHTML='';$('meta').textContent=`${NAMES[curRoot]} ${SCALES[S.scale].n.toLowerCase()} · ${MODES[S.mode]}`}}
 
 /* ---------- audio ---------- */
 let played=[],ctx,master,mel,drone=null,running=false,runId=0,round=0,lastPhrase=null,timers=[];
@@ -361,9 +372,14 @@ function lickPhrase(r,t0){
 const COLOR={'1':'hjem – helt i ro','2':'åben, vil videre','b3':'mørk og blød – mol-farven','3':'lys og klar – dur-farven','4':'spændt, vil ned','b5':'skæv – blues-tonen','5':'stærk og stabil','b6':'tung og melankolsk','6':'varm og åben','b7':'bluesy og uforløst','7':'skarp, vil op til 1'};
 let focusI=0,patI=0,lastGrav=-1;
 function octave(r){const sc=SCALES[S.scale],b=rootMidi(r);return{n:sc.iv.length,m:sc.iv.map(i=>b+i).concat(b+12),d:sc.d.concat('1')}}
+let gravN=0;
 function gravPhrase(r){
- const o=octave(r);let di;do{di=1+Math.floor(Math.random()*(o.n-1))}while(di===lastGrav&&o.n>2);lastGrav=di;
- const path=[];if(di<=o.n-di)for(let i=di;i>=0;i--)path.push(i);else for(let i=di;i<=o.n;i++)path.push(i);
+ const o=octave(r);let cand=[];for(let i=1;i<o.n;i++)cand.push(i);
+ const pick=cand.filter(i=>(S.gravDegs||[]).includes(o.d[i]));if(pick.length)cand=pick;
+ let di;do{di=cand[Math.floor(Math.random()*cand.length)]}while(di===lastGrav&&cand.length>1);lastGrav=di;gravN++;
+ // nærmeste vej hjem; ved ét valgt trin skiftes der hver anden gang til den anden vej
+ let down=di<=o.n-di;if(pick.length===1&&gravN%2===0)down=!down;
+ const path=[];if(down)for(let i=di;i>=0;i--)path.push(i);else for(let i=di;i<=o.n;i++)path.push(i);
  return{type:'Tyngdekraft',ask:'Din tur – syng trinnet hjem',info:`${o.d[di]} vil hjem til 1`,notes:path.map(i=>o.m[i]),degs:path.map(i=>o.d[i]),durs:path.map((_,k)=>k===0?2:k===path.length-1?3:1)};
 }
 function focusPhrase(r){
